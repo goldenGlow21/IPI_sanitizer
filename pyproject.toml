@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ipi-sanitizer"
+version = "0.1.0"
+description = "Sanitizer for indirect prompt injection in PDF documents"
+requires-python = ">=3.13"
+
+dependencies = [
+    # pikepdf sits on QPDF and is the only one of these that reads and writes at
+    # the object and stream level. Rewriting a content stream or deleting an
+    # annotation dictionary is not expressible through the extraction oriented
+    # libraries below.
+    "pikepdf==10.11.0",
+    # pypdf and pdfplumber never sanitise anything. They are the independent
+    # extractors that verify the output. A file counts as sanitised only when a
+    # parser other than the one that wrote it can no longer read the payload,
+    # because PDF has no unified extraction standard and loaders disagree about
+    # what a file says.
+    "pypdf==6.15.0",
+    "pdfplumber==0.11.10",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.1.1",
+    "ruff==0.16.2",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle
+    "F",   # pyflakes
+    "W",   # pycodestyle warnings
+    "I",   # import ordering
+    "UP",  # outdated idioms
+    "B",   # bugbear, catches silent failure patterns
+]
