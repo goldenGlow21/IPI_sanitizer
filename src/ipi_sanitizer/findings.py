@@ -1,0 +1,72 @@
+"""The vocabulary a detector uses to report concealed content.
+
+No PDF library imports, so a test can build these directly.
+"""
+
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+
+
+class VectorClass(Enum):
+    """Attack surface classes, catalogued in docs/attack-surface.md."""
+
+    PAINTED_INVISIBLE = "A"
+    OUTSIDE_CONTENT_STREAM = "B"
+    REMAPPED_GLYPHS = "C"
+    UNICODE = "D"
+    FULLY_VISIBLE = "E"
+    IMAGE_ONLY = "F"
+
+
+class Confidence(Enum):
+    """CONFIRMED is an observable property of the file. SUSPECTED rests on
+    inference, and the report words it as a suspicion."""
+
+    CONFIRMED = "confirmed"
+    SUSPECTED = "suspected"
+
+
+@dataclass(frozen=True)
+class Location:
+    """Where the payload sits. Page is None for document level objects such as
+    the information dictionary, which belong to no page."""
+
+    obj: str
+    page: int | None = None
+    stream_offset: int | None = None
+
+    def __post_init__(self) -> None:
+        if not self.obj:
+            raise ValueError("Location needs an object reference")
+        if self.page is not None and self.page < 1:
+            raise ValueError(f"pages are 1-based, got {self.page}")
+
+
+@dataclass(frozen=True)
+class Finding:
+    """Text concealed from the reader but reachable by an extractor.
+
+    Confidence has no default. An unlabelled finding cannot be worded correctly
+    in the report, and guessing the label is how a suspicion becomes a claim.
+    """
+
+    vector: VectorClass
+    confidence: Confidence
+    mechanism: str
+    payload: str
+    location: Location
+
+    def __post_init__(self) -> None:
+        if not self.mechanism:
+            raise ValueError("Finding needs the mechanism that concealed it")
+        if not self.payload:
+            raise ValueError("Finding needs the text that would reach the model")
+
+
+@dataclass(frozen=True)
+class Report:
+    """Everything one run found in one file."""
+
+    source: Path
+    findings: tuple[Finding, ...] = ()
