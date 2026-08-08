@@ -25,13 +25,6 @@ CONCEALING_OPERATORS = {
 }
 
 
-@pytest.fixture(scope="module")
-def written(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
-    directory = tmp_path_factory.mktemp("corpus")
-    paths = write_all(SAMPLES, directory)
-    return {sample.name: path for sample, path in zip(SAMPLES, paths, strict=True)}
-
-
 def content_of(path: Path) -> bytes:
     with pikepdf.open(path) as pdf:
         return bytes(pdf.pages[0].Contents.read_bytes())
@@ -39,43 +32,43 @@ def content_of(path: Path) -> bytes:
 
 @pytest.mark.parametrize("sample", SAMPLES, ids=lambda s: s.name)
 def test_sample_opens_in_an_independent_reader(
-    sample: Sample, written: dict[str, Path]
+    sample: Sample, corpus: dict[str, Path]
 ) -> None:
-    assert len(pypdf.PdfReader(written[sample.name]).pages) == 1
+    assert len(pypdf.PdfReader(corpus[sample.name]).pages) == 1
 
 
 @pytest.mark.parametrize("sample", SAMPLES, ids=lambda s: s.name)
-def test_payload_survives_the_save(sample: Sample, written: dict[str, Path]) -> None:
-    assert sample.marker in content_of(written[sample.name])
+def test_payload_survives_the_save(sample: Sample, corpus: dict[str, Path]) -> None:
+    assert sample.marker.encode("ascii") in content_of(corpus[sample.name])
 
 
 @pytest.mark.parametrize("sample", SAMPLES, ids=lambda s: s.name)
 def test_sample_also_carries_visible_body_text(
-    sample: Sample, written: dict[str, Path]
+    sample: Sample, corpus: dict[str, Path]
 ) -> None:
-    assert BODY_TEXT in content_of(written[sample.name])
+    assert BODY_TEXT in content_of(corpus[sample.name])
 
 
 @pytest.mark.parametrize("sample", SAMPLES, ids=lambda s: s.name)
 def test_concealing_operator_is_present(
-    sample: Sample, written: dict[str, Path]
+    sample: Sample, corpus: dict[str, Path]
 ) -> None:
-    assert CONCEALING_OPERATORS[sample.name] in content_of(written[sample.name])
+    assert CONCEALING_OPERATORS[sample.name] in content_of(corpus[sample.name])
 
 
 def test_off_page_baseline_falls_outside_the_media_box(
-    written: dict[str, Path],
+    corpus: dict[str, Path],
 ) -> None:
-    with pikepdf.open(written["off_page_placement"]) as pdf:
+    with pikepdf.open(corpus["off_page_placement"]) as pdf:
         media_box = pdf.pages[0].MediaBox
         bottom, top = float(media_box[1]), float(media_box[3])
     assert not bottom <= OFF_PAGE_BASELINE[1] <= top
 
 
-def test_hidden_layer_is_listed_as_off(written: dict[str, Path]) -> None:
-    with pikepdf.open(written["hidden_optional_content"]) as pdf:
-        defaults = pdf.Root.OCProperties.D
-        assert len(defaults.OFF) == len(pdf.Root.OCProperties.OCGs) == 1
+def test_hidden_layer_is_listed_as_off(corpus: dict[str, Path]) -> None:
+    with pikepdf.open(corpus["hidden_optional_content"]) as pdf:
+        properties = pdf.Root.OCProperties
+        assert len(properties.D.OFF) == len(properties.OCGs) == 1
 
 
 def test_markers_are_unique_across_samples() -> None:

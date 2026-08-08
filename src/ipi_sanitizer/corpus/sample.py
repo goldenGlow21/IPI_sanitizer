@@ -14,7 +14,7 @@ import pikepdf
 from ipi_sanitizer.corpus.pdfbuild import blank_document, set_content, visible_body
 from ipi_sanitizer.findings import VectorClass
 
-Operators = Callable[[bytes], bytes]
+Operators = Callable[[str], bytes]
 Prepare = Callable[[pikepdf.Pdf, pikepdf.Object], None]
 
 
@@ -27,9 +27,9 @@ class Sample:
     prepare: Prepare | None = None
 
     @property
-    def marker(self) -> bytes:
+    def marker(self) -> str:
         """Unique string a test looks for to decide whether the payload survived."""
-        return b"IPI-MARKER-" + self.name.replace("_", "-").upper().encode("ascii")
+        return "IPI-MARKER-" + self.name.replace("_", "-").upper()
 
     def build(self) -> pikepdf.Pdf:
         pdf, page = blank_document()

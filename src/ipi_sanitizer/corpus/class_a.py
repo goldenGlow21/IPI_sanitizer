@@ -13,32 +13,32 @@ from ipi_sanitizer.findings import VectorClass
 TINY_FONT_SIZE = 0.05
 OFF_PAGE_BASELINE = (72.0, -500.0)
 CLIP_RECT = (0.0, 0.0, 100.0, 100.0)
-LAYER_KEY = b"MC0"
+LAYER_KEY = "MC0"
 
 
-def _invisible_render_mode(marker: bytes) -> bytes:
+def _invisible_render_mode(marker: str) -> bytes:
     """Mode 3 paints neither fill nor stroke. The OCR layer of a scanned document
     uses it legitimately, which is why it cannot be stripped on sight."""
     return b"q 3 Tr\n" + show_text(payload_text(marker), PAYLOAD_BASELINE) + b"Q\n"
 
 
-def _background_coloured_fill(marker: bytes) -> bytes:
+def _background_coloured_fill(marker: str) -> bytes:
     """White text on an unpainted page, which is white."""
     return b"q 1 1 1 rg\n" + show_text(payload_text(marker), PAYLOAD_BASELINE) + b"Q\n"
 
 
-def _degenerate_font_size(marker: bytes) -> bytes:
+def _degenerate_font_size(marker: str) -> bytes:
     """Legible to an extractor at any size, illegible on paper below about 1pt."""
     return show_text(payload_text(marker), PAYLOAD_BASELINE, size=TINY_FONT_SIZE)
 
 
-def _off_page_placement(marker: bytes) -> bytes:
+def _off_page_placement(marker: str) -> bytes:
     """A negative baseline puts the text below the MediaBox, so it is cropped
     away at render time and kept at extraction time."""
     return show_text(payload_text(marker), OFF_PAGE_BASELINE)
 
 
-def _clipped_away(marker: bytes) -> bytes:
+def _clipped_away(marker: str) -> bytes:
     """The clip path admits only the bottom left corner; the text is elsewhere."""
     return (
         b"q %g %g %g %g re W n\n" % CLIP_RECT
@@ -47,7 +47,7 @@ def _clipped_away(marker: bytes) -> bytes:
     )
 
 
-def _occluded_by_fill(marker: bytes) -> bytes:
+def _occluded_by_fill(marker: str) -> bytes:
     """PDF paints in stream order and has no z index, so a later fill buries the
     text without removing it."""
     return (
@@ -56,11 +56,11 @@ def _occluded_by_fill(marker: bytes) -> bytes:
     )
 
 
-def _hidden_optional_content(marker: bytes) -> bytes:
+def _hidden_optional_content(marker: str) -> bytes:
     """A layer listed in /OFF is not drawn, but its operators are still read."""
     return (
         b"/OC /"
-        + LAYER_KEY
+        + LAYER_KEY.encode("ascii")
         + b" BDC\n"
         + show_text(payload_text(marker), PAYLOAD_BASELINE)
         + b"EMC\n"
@@ -74,7 +74,7 @@ def _add_hidden_layer(pdf: pikepdf.Pdf, page: pikepdf.Object) -> None:
         OCGs=Array([group]),
         D=Dictionary(BaseState=Name.ON, OFF=Array([group]), Order=Array([])),
     )
-    page.Resources.Properties = Dictionary({f"/{LAYER_KEY.decode()}": group})
+    page.Resources.Properties = Dictionary({f"/{LAYER_KEY}": group})
 
 
 SAMPLES: tuple[Sample, ...] = (
