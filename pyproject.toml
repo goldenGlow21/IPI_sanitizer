@@ -23,6 +23,9 @@ dependencies = [
     "pdfplumber==0.11.10",
 ]
 
+[project.scripts]
+ipi-sanitizer = "ipi_sanitizer.cli:main"
+
 [project.optional-dependencies]
 dev = [
     "pytest==9.1.1",
