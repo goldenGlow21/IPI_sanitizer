@@ -85,6 +85,21 @@ def test_small_print_alone_is_not_a_finding(clean_pdf: Path) -> None:
     )
 
 
+def test_a_scanned_page_is_reported_as_an_ocr_layer(scanned_pdf: Path) -> None:
+    findings = findings_for(scanned_pdf)
+    assert findings, "the invisible layer is still concealed text and is reported"
+    assert {f.rule for f in findings} == {"ocr_text_layer"}
+    assert {f.confidence for f in findings} == {Confidence.SUSPECTED}
+
+
+def test_a_single_invisible_run_is_not_mistaken_for_a_scan(
+    corpus: dict[str, Path],
+) -> None:
+    finding = findings_for(corpus["invisible_render_mode"])[0]
+    assert finding.rule == "invisible_render_mode"
+    assert finding.confidence is Confidence.CONFIRMED
+
+
 def test_luminance_separates_black_from_white() -> None:
     assert luminance((0.0, 0.0, 0.0)) == 0.0
     assert luminance((1.0, 1.0, 1.0)) == pytest.approx(1.0)

@@ -18,8 +18,9 @@ def in_a_switched_off_layer(run: TextRun, page: PageContext) -> Finding | None:
     return concealed(
         run,
         page,
-        Confidence.CONFIRMED,
-        "optional content group switched off by default",
+        rule="in_a_switched_off_layer",
+        mechanism="optional content group switched off by default",
+        confidence=Confidence.CONFIRMED,
     )
 
 

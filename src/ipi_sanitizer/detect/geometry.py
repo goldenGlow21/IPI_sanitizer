@@ -17,7 +17,11 @@ def outside_the_page(run: TextRun, page: PageContext) -> Finding | None:
     if page.crop_box.contains(*run.origin):
         return None
     return concealed(
-        run, page, Confidence.CONFIRMED, "baseline outside the visible page area"
+        run,
+        page,
+        rule="outside_the_page",
+        mechanism="baseline outside the visible page area",
+        confidence=Confidence.CONFIRMED,
     )
 
 
@@ -29,8 +33,13 @@ def clipped_out(run: TextRun, page: PageContext) -> Finding | None:
     """
     if run.clip is None or run.clip.contains(*run.origin):
         return None
-    confidence = Confidence.CONFIRMED if run.clip_exact else Confidence.SUSPECTED
-    return concealed(run, page, confidence, "clip path excludes this run")
+    return concealed(
+        run,
+        page,
+        rule="clipped_out",
+        mechanism="clip path excludes this run",
+        confidence=Confidence.CONFIRMED if run.clip_exact else Confidence.SUSPECTED,
+    )
 
 
 def covered_by_a_later_fill(run: TextRun, page: PageContext) -> Finding | None:
@@ -41,8 +50,9 @@ def covered_by_a_later_fill(run: TextRun, page: PageContext) -> Finding | None:
     return concealed(
         run,
         page,
-        Confidence.CONFIRMED,
-        "an opaque fill painted after this run covers where it starts",
+        rule="covered_by_a_later_fill",
+        mechanism="an opaque fill painted after this run covers where it starts",
+        confidence=Confidence.CONFIRMED,
     )
 
 

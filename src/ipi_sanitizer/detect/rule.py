@@ -21,11 +21,17 @@ def decode(text: bytes) -> str:
 
 
 def concealed(
-    run: TextRun, page: PageContext, confidence: Confidence, mechanism: str
+    run: TextRun,
+    page: PageContext,
+    *,
+    rule: str,
+    mechanism: str,
+    confidence: Confidence,
 ) -> Finding:
     return Finding(
         vector=VectorClass.PAINTED_INVISIBLE,
         confidence=confidence,
+        rule=rule,
         mechanism=mechanism,
         payload=decode(run.text),
         location=Location(obj=page.obj, page=page.number, order=run.order),

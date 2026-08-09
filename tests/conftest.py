@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from ipi_sanitizer.corpus import ALL_SAMPLES, write_all
-from ipi_sanitizer.corpus.control import write_clean
+from ipi_sanitizer.corpus.control import write_clean, write_scanned
 
 
 @pytest.fixture(scope="session")
@@ -22,3 +22,9 @@ def corpus(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
 def clean_pdf(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A document with nothing concealed. Every rule must stay silent on it."""
     return write_clean(tmp_path_factory.mktemp("control"))
+
+
+@pytest.fixture(scope="session")
+def scanned_pdf(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A legitimate scan: invisible OCR text and nothing else."""
+    return write_scanned(tmp_path_factory.mktemp("control"))

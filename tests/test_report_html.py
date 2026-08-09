@@ -54,6 +54,7 @@ def a_finding(
     return Finding(
         vector=VectorClass.PAINTED_INVISIBLE,
         confidence=confidence,
+        rule="invisible_render_mode",
         mechanism="text rendering mode 3",
         payload=payload,
         location=Location(obj="7 0 R", page=1, order=2),

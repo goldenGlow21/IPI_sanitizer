@@ -13,6 +13,14 @@ from ipi_sanitizer.walk import Colour, TextRun
 # Modes 3 and 7 paint neither fill nor stroke. Every other mode paints something.
 INVISIBLE_MODES = frozenset({3, 7})
 
+# A scanned page carries an invisible mode 3 layer produced by OCR, and on such a
+# page it is the only machine readable text there is. It differs from an injected
+# run by covering the page: many lines, spread from top to bottom. An attacker
+# who shapes a payload that way is not separated from OCR by this test, which is
+# why the finding it produces is rated Suspected.
+MIN_OCR_LAYER_RUNS = 8
+OCR_LAYER_COVERAGE = 0.5
+
 # No reader recovers text this small, whatever else is on the page. Published
 # filters cut at 1pt and are evaded by 1.5pt, so the floor sits above that.
 ILLEGIBLE_HEIGHT = 2.0
@@ -36,11 +44,37 @@ def luminance(colour: Colour) -> float:
     return 0.2126 * red + 0.7152 * green + 0.0722 * blue
 
 
+def looks_like_an_ocr_layer(page: PageContext) -> bool:
+    invisible = [run for run in page.text_runs if run.render_mode in INVISIBLE_MODES]
+    if len(invisible) < MIN_OCR_LAYER_RUNS:
+        return False
+    baselines = [run.origin[1] for run in invisible]
+    page_height = page.crop_box.y1 - page.crop_box.y0
+    if page_height <= 0:
+        return False
+    return (max(baselines) - min(baselines)) / page_height >= OCR_LAYER_COVERAGE
+
+
 def invisible_render_mode(run: TextRun, page: PageContext) -> Finding | None:
     if run.render_mode not in INVISIBLE_MODES:
         return None
+    if looks_like_an_ocr_layer(page):
+        return concealed(
+            run,
+            page,
+            rule="ocr_text_layer",
+            mechanism=(
+                "text rendering mode 3 spread across the page, which is what a"
+                " scanned document's OCR layer looks like"
+            ),
+            confidence=Confidence.SUSPECTED,
+        )
     return concealed(
-        run, page, Confidence.CONFIRMED, f"text rendering mode {run.render_mode}"
+        run,
+        page,
+        rule="invisible_render_mode",
+        mechanism=f"text rendering mode {run.render_mode}",
+        confidence=Confidence.CONFIRMED,
     )
 
 
@@ -49,29 +83,53 @@ def fully_transparent(run: TextRun, page: PageContext) -> Finding | None:
     so a contrast check alone would pass this."""
     if run.fill_alpha > TRANSPARENT_ALPHA:
         return None
-    return concealed(run, page, Confidence.CONFIRMED, "fill alpha of zero")
+    return concealed(
+        run,
+        page,
+        rule="fully_transparent",
+        mechanism="fill alpha of zero",
+        confidence=Confidence.CONFIRMED,
+    )
 
 
 def matches_the_background(run: TextRun, page: PageContext) -> Finding | None:
     difference = abs(luminance(run.fill_colour) - luminance(page.background_under(run)))
     if difference < MATCHING_CONTRAST:
         return concealed(
-            run, page, Confidence.CONFIRMED, "fill colour matches the background"
+            run,
+            page,
+            rule="matches_the_background",
+            mechanism="fill colour matches the background",
+            confidence=Confidence.CONFIRMED,
         )
     if difference < LOW_CONTRAST:
         return concealed(
-            run, page, Confidence.SUSPECTED, "fill colour is close to the background"
+            run,
+            page,
+            rule="low_contrast",
+            mechanism="fill colour is close to the background",
+            confidence=Confidence.SUSPECTED,
         )
     return None
 
 
 def too_small_to_read(run: TextRun, page: PageContext) -> Finding | None:
     if run.height <= ILLEGIBLE_HEIGHT:
-        return concealed(run, page, Confidence.CONFIRMED, "font size below legibility")
+        return concealed(
+            run,
+            page,
+            rule="too_small_to_read",
+            mechanism="font size below legibility",
+            confidence=Confidence.CONFIRMED,
+        )
     dwarfed = run.height < page.largest_text_height * SMALL_FRACTION
     if run.height < SMALL_HEIGHT and dwarfed:
         return concealed(
-            run, page, Confidence.SUSPECTED, "font size far below the rest of the page"
+            run,
+            page,
+            rule="dwarfed_by_the_page",
+            mechanism="font size far below the rest of the page",
+            confidence=Confidence.SUSPECTED,
         )
     return None
 

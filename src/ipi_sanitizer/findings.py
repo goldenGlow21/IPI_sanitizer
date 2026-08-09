@@ -49,15 +49,22 @@ class Finding:
 
     Confidence has no default. An unlabelled finding cannot be worded correctly
     in the report, and guessing the label is how a suspicion becomes a claim.
+
+    `rule` is the stable name of what found this; `mechanism` is the sentence the
+    report prints. Policy matches on the first, so a reworded report cannot
+    silently change what gets removed.
     """
 
     vector: VectorClass
     confidence: Confidence
+    rule: str
     mechanism: str
     payload: str
     location: Location
 
     def __post_init__(self) -> None:
+        if not self.rule:
+            raise ValueError("Finding needs the name of the rule that found it")
         if not self.mechanism:
             raise ValueError("Finding needs the mechanism that concealed it")
         if not self.payload:
