@@ -63,7 +63,7 @@ def test_finding_locates_the_run_on_its_page(
 ) -> None:
     location = findings_for(corpus[name])[0].location
     assert location.page == 1
-    assert location.order is not None
+    assert location.instruction is not None
     assert location.obj.endswith(" R")
 
 

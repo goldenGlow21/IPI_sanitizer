@@ -29,12 +29,16 @@ class Confidence(Enum):
 
 @dataclass(frozen=True)
 class Location:
-    """Where the payload sits. Page is None for document level objects such as
-    the information dictionary, which belong to no page."""
+    """Where the payload sits, precisely enough to remove it.
+
+    `obj` is the stream that holds it, which is the page for ordinary text and
+    the form XObject when the text lives inside one. Page is None for document
+    level objects such as the information dictionary, which belong to no page.
+    """
 
     obj: str
     page: int | None = None
-    order: int | None = None  # position in the page's painting order
+    instruction: int | None = None  # position in that stream's operator list
 
     def __post_init__(self) -> None:
         if not self.obj:

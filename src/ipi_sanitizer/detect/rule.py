@@ -34,5 +34,7 @@ def concealed(
         rule=rule,
         mechanism=mechanism,
         payload=decode(run.text),
-        location=Location(obj=page.obj, page=page.number, order=run.order),
+        location=Location(
+            obj=run.site.container, page=page.number, instruction=run.site.index
+        ),
     )

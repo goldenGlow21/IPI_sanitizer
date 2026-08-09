@@ -12,11 +12,21 @@ Colour = tuple[float, float, float]
 
 
 @dataclass(frozen=True)
+class Site:
+    """Where an operator physically sits, which is all a rewriter needs to take
+    it out: the stream that holds it and its position in that stream."""
+
+    container: str  # object reference of the page or form XObject
+    index: int
+
+
+@dataclass(frozen=True)
 class TextRun:
     """One text showing operator with the state that decides whether a reader
     could have seen it."""
 
     order: int
+    site: Site
     text: bytes
     origin: tuple[float, float]  # device space, where the baseline starts
     height: float  # font size after every matrix, in points
@@ -35,6 +45,7 @@ class FilledRectangle:
     non rectangular filled path is reported as its bounding box."""
 
     order: int
+    site: Site
     rect: Rect
     colour: Colour
     alpha: float

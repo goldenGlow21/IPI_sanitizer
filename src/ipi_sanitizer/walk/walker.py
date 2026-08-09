@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 import pikepdf
 from pikepdf import Dictionary
 
-from ipi_sanitizer.walk.events import Colour, Event, FilledRectangle, TextRun
+from ipi_sanitizer.walk.events import Colour, Event, FilledRectangle, Site, TextRun
 from ipi_sanitizer.walk.geometry import IDENTITY, Matrix, Rect
 
 BLACK: Colour = (0.0, 0.0, 0.0)
@@ -76,6 +76,7 @@ class _Walker:
         self.path_exact = True
         self.pending_clip = False
         self.marked: list[str | None] = []
+        self.site = Site("", 0)
 
     def run(self, page: pikepdf.Object) -> list[Event]:
         self._stream(page, _resources(page), depth=0)
@@ -84,10 +85,14 @@ class _Walker:
     def _stream(
         self, container: pikepdf.Object, resources: Dictionary, depth: int
     ) -> None:
-        for instruction in pikepdf.parse_content_stream(container):
+        held = self.site
+        reference = _reference(container) or ""
+        for index, instruction in enumerate(pikepdf.parse_content_stream(container)):
+            self.site = Site(reference, index)
             self._apply(
                 str(instruction.operator), list(instruction.operands), resources, depth
             )
+        self.site = held
 
     def _apply(
         self,
@@ -199,7 +204,12 @@ class _Walker:
             for rect in self.path:
                 self._record(
                     FilledRectangle(
-                        0, rect, self.state.fill, self.state.fill_alpha, self.path_exact
+                        order=0,
+                        site=self.site,
+                        rect=rect,
+                        colour=self.state.fill,
+                        alpha=self.state.fill_alpha,
+                        exact=self.path_exact,
                     )
                 )
         if self.pending_clip:
@@ -228,6 +238,7 @@ class _Walker:
         self._record(
             TextRun(
                 order=0,
+                site=self.site,
                 text=text,
                 origin=rendered.apply(0.0, self.rise),
                 height=self.size * rendered.vertical_scale,
@@ -260,11 +271,15 @@ def _lookup(resources: Dictionary, category: str, key: str) -> pikepdf.Object | 
 
 
 def _reference(obj: pikepdf.Object | None) -> str | None:
-    """An indirect object's identity, which is how a rule matches a run against
-    the groups the document switches off. Direct objects have no identity."""
+    """An indirect object's identity: how a rule matches a run against the groups
+    the document switches off, and how a rewriter finds the stream again.
+
+    A page arrives wrapped, so the underlying dictionary is what carries objgen.
+    Direct objects have no identity.
+    """
     if obj is None:
         return None
-    number, generation = obj.objgen
+    number, generation = getattr(obj, "obj", obj).objgen
     return f"{number} {generation} R" if number else None
 
 

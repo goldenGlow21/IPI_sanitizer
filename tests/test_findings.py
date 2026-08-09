@@ -13,7 +13,7 @@ from ipi_sanitizer.findings import (
     VectorClass,
 )
 
-PAGE_ONE = Location(obj="7 0 R", page=1, order=3)
+PAGE_ONE = Location(obj="7 0 R", page=1, instruction=3)
 
 
 def make_finding(**overrides: object) -> Finding:
