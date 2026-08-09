@@ -22,12 +22,20 @@ CONCEALING_OPERATORS = {
     "clipped_away": b"re W n",
     "occluded_by_fill": b"re f",
     "hidden_optional_content": b"/OC /MC0 BDC",
+    "transparent_fill": b"/GS0 gs",
+    "hidden_form_xobject": b"/FX0 Do",
 }
 
 
 def content_of(path: Path) -> bytes:
+    """Page operators plus any form XObject they draw, since a payload can live
+    in either."""
     with pikepdf.open(path) as pdf:
-        return bytes(pdf.pages[0].Contents.read_bytes())
+        page = pdf.pages[0]
+        streams = [bytes(page.Contents.read_bytes())]
+        forms = page.Resources.get("/XObject") if "/Resources" in page else None
+        streams += [bytes(form.read_bytes()) for form in (forms or {}).values()]
+        return b"".join(streams)
 
 
 @pytest.mark.parametrize("sample", SAMPLES, ids=lambda s: s.name)

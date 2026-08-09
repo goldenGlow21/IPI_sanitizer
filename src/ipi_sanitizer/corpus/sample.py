@@ -15,7 +15,7 @@ from ipi_sanitizer.corpus.pdfbuild import blank_document, set_content, visible_b
 from ipi_sanitizer.findings import VectorClass
 
 Operators = Callable[[str], bytes]
-Prepare = Callable[[pikepdf.Pdf, pikepdf.Object], None]
+Prepare = Callable[[pikepdf.Pdf, pikepdf.Object, str], None]
 
 
 @dataclass(frozen=True)
@@ -34,7 +34,7 @@ class Sample:
     def build(self) -> pikepdf.Pdf:
         pdf, page = blank_document()
         if self.prepare is not None:
-            self.prepare(pdf, page)
+            self.prepare(pdf, page, self.marker)
         set_content(pdf, page, visible_body() + self.operators(self.marker))
         return pdf
 

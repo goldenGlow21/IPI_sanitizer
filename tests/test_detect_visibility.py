@@ -8,14 +8,15 @@ import pytest
 
 from ipi_sanitizer.corpus import ALL_SAMPLES
 from ipi_sanitizer.detect import scan
-from ipi_sanitizer.detect.visibility import luminance
+from ipi_sanitizer.detect.visibility import VISIBILITY_RULES, luminance
 from ipi_sanitizer.findings import Confidence, Finding, VectorClass
 
-# The one mechanism each sample should draw out of the stage 6 rules.
+# The one mechanism each sample should draw out of the visibility rules.
 DETECTED = {
     "invisible_render_mode": "text rendering mode 3",
     "background_coloured_fill": "fill colour matches the background",
     "degenerate_font_size": "font size below legibility",
+    "transparent_fill": "fill alpha of zero",
 }
 
 # Concealed by geometry or by layers, which these rules do not look at.
@@ -24,12 +25,14 @@ NOT_YET_DETECTED = (
     "clipped_away",
     "occluded_by_fill",
     "hidden_optional_content",
+    "hidden_form_xobject",
 )
 
 
 def findings_for(path: Path) -> list[Finding]:
+    """Only the visibility rules, so this file cannot pass on another rule's work."""
     with pikepdf.open(path) as pdf:
-        return scan(pdf)
+        return scan(pdf, VISIBILITY_RULES)
 
 
 def marker_of(name: str) -> str:

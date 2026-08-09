@@ -4,22 +4,21 @@ graphics state in force when it was painted.
 Deliberate limits, each to be closed by the stage that needs it:
 - glyph widths are not tracked, so a run's origin is where its showing operator
   began, not where the previous run left off
-- form XObjects are not entered
-- ExtGState is not read, so fully transparent text is not yet distinguishable
 - a clip built from anything but rectangles is recorded as its bounding box and
-  marked inexact
+  the run is marked inexact
 """
 
 from dataclasses import dataclass, replace
-from functools import reduce
 
 import pikepdf
+from pikepdf import Dictionary
 
 from ipi_sanitizer.walk.events import Colour, Event, FilledRectangle, TextRun
 from ipi_sanitizer.walk.geometry import IDENTITY, Matrix, Rect
 
 BLACK: Colour = (0.0, 0.0, 0.0)
 NOTHING = Rect(0.0, 0.0, -1.0, -1.0)  # an empty clip: contains() is always False
+MAX_FORM_DEPTH = 8  # a form XObject may reference another; this stops a cycle
 
 FILL_OPERATORS = frozenset({"f", "F", "f*", "B", "B*", "b", "b*"})
 PAINT_OPERATORS = FILL_OPERATORS | {"S", "s", "n"}
@@ -32,6 +31,7 @@ class _State:
 
     ctm: Matrix = IDENTITY
     fill: Colour = BLACK
+    fill_alpha: float = 1.0
     clip: Rect | None = None  # None means nothing has been clipped away
     clip_exact: bool = True
 
@@ -51,9 +51,9 @@ def colour_from(values: list[float]) -> Colour:
             return (red, green, blue)
         case [cyan, magenta, yellow, black]:
             return (
-                (1.0 - min(1.0, cyan + black)),
-                (1.0 - min(1.0, magenta + black)),
-                (1.0 - min(1.0, yellow + black)),
+                1.0 - min(1.0, cyan + black),
+                1.0 - min(1.0, magenta + black),
+                1.0 - min(1.0, yellow + black),
             )
         case _:
             return BLACK
@@ -78,17 +78,32 @@ class _Walker:
         self.marked: list[str | None] = []
 
     def run(self, page: pikepdf.Object) -> list[Event]:
-        for instruction in pikepdf.parse_content_stream(page):
-            self._apply(str(instruction.operator), list(instruction.operands))
+        self._stream(page, _resources(page), depth=0)
         return self.events
 
-    def _apply(self, operator: str, operands: list[pikepdf.Object]) -> None:
+    def _stream(
+        self, container: pikepdf.Object, resources: Dictionary, depth: int
+    ) -> None:
+        for instruction in pikepdf.parse_content_stream(container):
+            self._apply(
+                str(instruction.operator), list(instruction.operands), resources, depth
+            )
+
+    def _apply(
+        self,
+        operator: str,
+        operands: list[pikepdf.Object],
+        resources: Dictionary,
+        depth: int,
+    ) -> None:
         if operator == "q":
             self.saved.append(replace(self.state))
         elif operator == "Q" and self.saved:
             self.state = self.saved.pop()
         elif operator == "cm":
             self.state.ctm = Matrix(*_floats(operands)).then(self.state.ctm)
+        elif operator == "gs":
+            self._graphics_state(resources, str(operands[0]))
         elif operator in {"rg", "g", "k", "sc", "scn"}:
             self.state.fill = colour_from(_floats(operands))
         elif operator == "re":
@@ -99,6 +114,8 @@ class _Walker:
             self.pending_clip = True
         elif operator in PAINT_OPERATORS:
             self._paint(operator)
+        elif operator == "Do":
+            self._form(resources, str(operands[0]), depth)
         elif operator == "BT":
             self.text_matrix = self.line_matrix = IDENTITY
         elif operator == "Tf":
@@ -131,9 +148,36 @@ class _Walker:
             self._next_line(0.0, -self.leading)
             self._show(bytes(operands[2]))
         elif operator in {"BDC", "BMC"}:
-            self.marked.append(_optional_content_name(operator, operands))
+            self.marked.append(_optional_content(operator, operands, resources))
         elif operator == "EMC" and self.marked:
             self.marked.pop()
+
+    def _graphics_state(self, resources: Dictionary, key: str) -> None:
+        """Only the fill alpha matters here: /ca 0 paints glyphs that are
+        perfectly transparent whatever colour the page behind them is."""
+        parameters = _lookup(resources, "/ExtGState", key)
+        if parameters is not None and "/ca" in parameters:
+            self.state.fill_alpha = float(parameters["/ca"])
+
+    def _form(self, resources: Dictionary, key: str, depth: int) -> None:
+        """A form XObject is a content stream of its own, with its own matrix,
+        resources, and optionally its own visibility."""
+        form = _lookup(resources, "/XObject", key)
+        if form is None or depth >= MAX_FORM_DEPTH:
+            return
+        if str(form.get("/Subtype", "")) != "/Form":
+            return
+
+        self.saved.append(replace(self.state))
+        if "/Matrix" in form:
+            self.state.ctm = Matrix(*_floats(list(form.Matrix))).then(self.state.ctm)
+        group = _reference(form.get("/OC"))
+        self.marked.append(group)
+
+        self._stream(form, _resources(form) or resources, depth + 1)
+
+        self.marked.pop()
+        self.state = self.saved.pop()
 
     def _next_line(self, x: float, y: float) -> None:
         self.line_matrix = Matrix(e=x, f=y).then(self.line_matrix)
@@ -153,7 +197,11 @@ class _Walker:
     def _paint(self, operator: str) -> None:
         if operator in FILL_OPERATORS:
             for rect in self.path:
-                self._record(FilledRectangle(0, rect, self.state.fill, self.path_exact))
+                self._record(
+                    FilledRectangle(
+                        0, rect, self.state.fill, self.state.fill_alpha, self.path_exact
+                    )
+                )
         if self.pending_clip:
             self._clip()
         self.path = []
@@ -164,7 +212,9 @@ class _Walker:
         if not self.path:
             self.state.clip_exact = False  # a clip we cannot describe
             return
-        region = reduce(Rect.union, self.path)
+        region = self.path[0]
+        for rect in self.path[1:]:
+            region = region.union(rect)
         if self.state.clip is None:
             self.state.clip = region
         else:
@@ -183,7 +233,9 @@ class _Walker:
                 height=self.size * rendered.vertical_scale,
                 render_mode=self.render_mode,
                 fill_colour=self.state.fill,
+                fill_alpha=self.state.fill_alpha,
                 clip=self.state.clip,
+                clip_exact=self.state.clip_exact,
                 optional_content=tuple(name for name in self.marked if name),
                 font=self.font,
             )
@@ -198,15 +250,38 @@ def _floats(operands: list[pikepdf.Object]) -> list[float]:
     return [float(operand) for operand in operands]
 
 
+def _resources(container: pikepdf.Object) -> Dictionary:
+    return container.Resources if "/Resources" in container else Dictionary()
+
+
+def _lookup(resources: Dictionary, category: str, key: str) -> pikepdf.Object | None:
+    entries = resources.get(category)
+    return None if entries is None else entries.get(key)
+
+
+def _reference(obj: pikepdf.Object | None) -> str | None:
+    """An indirect object's identity, which is how a rule matches a run against
+    the groups the document switches off. Direct objects have no identity."""
+    if obj is None:
+        return None
+    number, generation = obj.objgen
+    return f"{number} {generation} R" if number else None
+
+
 def _joined(array: pikepdf.Object) -> bytes:
     """A TJ array interleaves strings with kerning numbers. Only the strings
     carry text, and the numbers move the cursor by fractions of an em."""
     return b"".join(bytes(item) for item in array if isinstance(item, pikepdf.String))
 
 
-def _optional_content_name(operator: str, operands: list[pikepdf.Object]) -> str | None:
+def _optional_content(
+    operator: str, operands: list[pikepdf.Object], resources: Dictionary
+) -> str | None:
     """Only /OC marked content can hide a run. Any other marked content still
     has to be tracked, so that its EMC pops the right entry."""
-    if operator == "BDC" and len(operands) == 2 and str(operands[0]) == "/OC":
-        return str(operands[1]).lstrip("/")
-    return None
+    if operator != "BDC" or len(operands) != 2 or str(operands[0]) != "/OC":
+        return None
+    target = operands[1]
+    if isinstance(target, pikepdf.Name):
+        target = _lookup(resources, "/Properties", str(target))
+    return _reference(target)

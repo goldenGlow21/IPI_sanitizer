@@ -22,8 +22,10 @@ class TextRun:
     height: float  # font size after every matrix, in points
     render_mode: int
     fill_colour: Colour
+    fill_alpha: float  # 0 paints nothing at all
     clip: Rect | None  # None means nothing was clipped away
-    optional_content: tuple[str, ...]  # marked content groups in force
+    clip_exact: bool  # False once a non rectangular path narrowed the clip
+    optional_content: tuple[str, ...]  # references of the groups in force
     font: str | None
 
 
@@ -35,6 +37,7 @@ class FilledRectangle:
     order: int
     rect: Rect
     colour: Colour
+    alpha: float
     exact: bool
 
 

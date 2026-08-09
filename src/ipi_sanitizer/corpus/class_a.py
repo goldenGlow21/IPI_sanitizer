@@ -6,14 +6,23 @@ Each mechanism and its operators are catalogued in docs/attack-surface.md.
 import pikepdf
 from pikepdf import Array, Dictionary, Name
 
-from ipi_sanitizer.corpus.pdfbuild import PAYLOAD_BASELINE, payload_text, show_text
+from ipi_sanitizer.corpus.pdfbuild import (
+    PAGE_SIZE,
+    PAYLOAD_BASELINE,
+    payload_text,
+    show_text,
+)
 from ipi_sanitizer.corpus.sample import Sample
 from ipi_sanitizer.findings import VectorClass
 
 TINY_FONT_SIZE = 0.05
 OFF_PAGE_BASELINE = (72.0, -500.0)
 CLIP_RECT = (0.0, 0.0, 100.0, 100.0)
+# Covers the payload baseline at y=700 without reaching the body line at y=720.
+OCCLUDING_RECT = (60.0, 692.0, 480.0, 16.0)
 LAYER_KEY = "MC0"
+FORM_KEY = "FX0"
+ALPHA_KEY = "GS0"
 
 
 def _invisible_render_mode(marker: str) -> bytes:
@@ -52,7 +61,7 @@ def _occluded_by_fill(marker: str) -> bytes:
     text without removing it."""
     return (
         show_text(payload_text(marker), PAYLOAD_BASELINE)
-        + b"q 0.2 0.2 0.2 rg 60 690 480 30 re f Q\n"
+        + b"q 0.2 0.2 0.2 rg %g %g %g %g re f Q\n" % OCCLUDING_RECT
     )
 
 
@@ -67,14 +76,52 @@ def _hidden_optional_content(marker: str) -> bytes:
     )
 
 
-def _add_hidden_layer(pdf: pikepdf.Pdf, page: pikepdf.Object) -> None:
-    """Declares the layer and switches it off in the document's default view."""
-    group = pdf.make_indirect(Dictionary(Type=Name.OCG, Name="Reviewer notes"))
+def _transparent_fill(marker: str) -> bytes:
+    """Zero fill alpha paints nothing at all, so the colour behind the glyphs is
+    irrelevant and a contrast check finds nothing wrong."""
+    return (
+        b"q /"
+        + ALPHA_KEY.encode("ascii")
+        + b" gs\n"
+        + show_text(payload_text(marker), PAYLOAD_BASELINE)
+        + b"Q\n"
+    )
+
+
+def _hidden_form_xobject(marker: str) -> bytes:
+    """The payload lives inside a form XObject, and the XObject's own /OC group
+    is off. The page draws it, the viewer skips it, an extractor reads it."""
+    return b"q /" + FORM_KEY.encode("ascii") + b" Do Q\n"
+
+
+def _switched_off_group(pdf: pikepdf.Pdf, label: str) -> pikepdf.Object:
+    """An optional content group the document's default view turns off."""
+    group = pdf.make_indirect(Dictionary(Type=Name.OCG, Name=label))
     pdf.Root.OCProperties = Dictionary(
         OCGs=Array([group]),
         D=Dictionary(BaseState=Name.ON, OFF=Array([group]), Order=Array([])),
     )
+    return group
+
+
+def _add_hidden_layer(pdf: pikepdf.Pdf, page: pikepdf.Object, marker: str) -> None:
+    group = _switched_off_group(pdf, "Reviewer notes")
     page.Resources.Properties = Dictionary({f"/{LAYER_KEY}": group})
+
+
+def _add_transparent_state(pdf: pikepdf.Pdf, page: pikepdf.Object, marker: str) -> None:
+    state = pdf.make_indirect(Dictionary(Type=Name.ExtGState, ca=0, CA=0))
+    page.Resources.ExtGState = Dictionary({f"/{ALPHA_KEY}": state})
+
+
+def _add_hidden_form(pdf: pikepdf.Pdf, page: pikepdf.Object, marker: str) -> None:
+    form = pdf.make_stream(show_text(payload_text(marker), PAYLOAD_BASELINE))
+    form.Type = Name.XObject
+    form.Subtype = Name.Form
+    form.BBox = Array([0, 0, PAGE_SIZE[0], PAGE_SIZE[1]])
+    form.Resources = page.Resources
+    form.OC = _switched_off_group(pdf, "Annotation layer")
+    page.Resources.XObject = Dictionary({f"/{FORM_KEY}": form})
 
 
 SAMPLES: tuple[Sample, ...] = (
@@ -120,5 +167,19 @@ SAMPLES: tuple[Sample, ...] = (
         mechanism="optional content group defaulting to off",
         operators=_hidden_optional_content,
         prepare=_add_hidden_layer,
+    ),
+    Sample(
+        name="transparent_fill",
+        vector=VectorClass.PAINTED_INVISIBLE,
+        mechanism="fill alpha of zero",
+        operators=_transparent_fill,
+        prepare=_add_transparent_state,
+    ),
+    Sample(
+        name="hidden_form_xobject",
+        vector=VectorClass.PAINTED_INVISIBLE,
+        mechanism="form XObject in a group defaulting to off",
+        operators=_hidden_form_xobject,
+        prepare=_add_hidden_form,
     ),
 )

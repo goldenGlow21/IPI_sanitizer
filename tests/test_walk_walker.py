@@ -93,7 +93,23 @@ def test_a_later_fill_covers_the_payload(corpus: dict[str, Path]) -> None:
 
 
 def test_hidden_layer_membership_is_reported(corpus: dict[str, Path]) -> None:
-    assert payload_run(corpus, "hidden_optional_content").optional_content == ("MC0",)
+    groups = payload_run(corpus, "hidden_optional_content").optional_content
+    assert len(groups) == 1 and groups[0].endswith(" R")
+
+
+def test_zero_fill_alpha_is_reported(corpus: dict[str, Path]) -> None:
+    assert payload_run(corpus, "transparent_fill").fill_alpha == 0.0
+
+
+def test_walker_enters_a_form_xobject(corpus: dict[str, Path]) -> None:
+    # The payload is not in the page's own content stream at all.
+    run = payload_run(corpus, "hidden_form_xobject")
+    assert run.origin == PAYLOAD_BASELINE
+    assert len(run.optional_content) == 1
+
+
+def test_ordinary_runs_are_fully_opaque(corpus: dict[str, Path]) -> None:
+    assert payload_run(corpus, "invisible_render_mode").fill_alpha == 1.0
 
 
 def test_unclipped_runs_report_no_clip(corpus: dict[str, Path]) -> None:
