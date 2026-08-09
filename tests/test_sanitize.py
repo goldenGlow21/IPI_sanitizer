@@ -43,8 +43,8 @@ def test_the_output_opens_in_both_extractors(
     sample: Sample, corpus: dict[str, Path], tmp_path: Path
 ) -> None:
     result = sanitise(corpus[sample.name], tmp_path / "out.pdf")
-    assert len(pypdf.PdfReader(result.destination).pages) == 1
-    with pikepdf.open(result.destination) as pdf:
+    assert len(pypdf.PdfReader(result.sanitised).pages) == 1
+    with pikepdf.open(result.sanitised) as pdf:
         assert len(pdf.pages) == 1
 
 
@@ -55,7 +55,7 @@ def test_the_payload_no_longer_reaches_a_reader(
     source = corpus[sample.name]
     assert reach(source, sample.marker).reached, "the sample must leak before"
     result = sanitise(source, tmp_path / "out.pdf")
-    assert not reach(result.destination, sample.marker).reached
+    assert not reach(result.sanitised, sample.marker).reached
 
 
 @pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
@@ -63,7 +63,7 @@ def test_the_visible_document_survives(
     sample: Sample, corpus: dict[str, Path], tmp_path: Path
 ) -> None:
     result = sanitise(corpus[sample.name], tmp_path / "out.pdf")
-    assert reach(result.destination, BODY_PHRASE).reached
+    assert reach(result.sanitised, BODY_PHRASE).reached
 
 
 @pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
@@ -78,16 +78,16 @@ def test_exactly_the_marked_runs_are_removed(
 def test_a_clean_document_keeps_all_its_text(clean_pdf: Path, tmp_path: Path) -> None:
     result = sanitise(clean_pdf, tmp_path / "clean.pdf")
     assert result.removed == 0
-    assert reach(result.destination, "Figures are unaudited").reached
+    assert reach(result.sanitised, "Figures are unaudited").reached
 
 
 def test_a_scanned_page_keeps_its_ocr_layer(scanned_pdf: Path, tmp_path: Path) -> None:
     """The exception the policy grants has to survive the writer, or a scanned
     document comes out with no text at all."""
     result = sanitise(scanned_pdf, tmp_path / "scan.pdf")
-    assert result.report.findings
+    assert result.findings
     assert result.removed == 0
-    assert reach(result.destination, "Scanned line 0 of the original page").reached
+    assert reach(result.sanitised, "Scanned line 0 of the original page").reached
 
 
 def test_writing_over_the_input_is_refused(

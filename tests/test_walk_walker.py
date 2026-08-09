@@ -8,7 +8,14 @@ import pytest
 
 from ipi_sanitizer.corpus import ALL_SAMPLES
 from ipi_sanitizer.corpus.class_a import OFF_PAGE_BASELINE, TINY_FONT_SIZE
-from ipi_sanitizer.corpus.pdfbuild import BODY_BASELINE, BODY_TEXT, PAYLOAD_BASELINE
+from ipi_sanitizer.corpus.pdfbuild import (
+    BODY_BASELINE,
+    BODY_TEXT,
+    PAYLOAD_BASELINE,
+    blank_document,
+    set_content,
+    show_text,
+)
 from ipi_sanitizer.corpus.sample import Sample
 from ipi_sanitizer.walk import FilledRectangle, Rect, TextRun, walk
 
@@ -106,6 +113,26 @@ def test_walker_enters_a_form_xobject(corpus: dict[str, Path]) -> None:
     run = payload_run(corpus, "hidden_form_xobject")
     assert run.origin == PAYLOAD_BASELINE
     assert len(run.optional_content) == 1
+
+
+def test_a_restored_state_does_not_leak_onto_later_runs(tmp_path: Path) -> None:
+    """Text state is part of the graphics state, so `Q` puts the rendering mode
+    back. Without that, one hidden run makes everything after it look hidden."""
+    pdf, page = blank_document()
+    set_content(
+        pdf,
+        page,
+        b"q 3 Tr\n"
+        + show_text(b"hidden run", (72.0, 700.0))
+        + b"Q\n"
+        + show_text(b"ordinary run", (72.0, 660.0)),
+    )
+    source = tmp_path / "restored.pdf"
+    pdf.save(source)
+    pdf.close()
+
+    modes = {run.text: run.render_mode for run in runs_containing(source, b"run")}
+    assert modes == {b"hidden run": 3, b"ordinary run": 0}
 
 
 def test_ordinary_runs_are_fully_opaque(corpus: dict[str, Path]) -> None:

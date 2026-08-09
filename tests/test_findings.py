@@ -9,9 +9,9 @@ from ipi_sanitizer.findings import (
     Confidence,
     Finding,
     Location,
-    Report,
     VectorClass,
 )
+from ipi_sanitizer.outcome import Outcome
 
 PAGE_ONE = Location(obj="7 0 R", page=1, instruction=3)
 
@@ -73,8 +73,8 @@ def test_location_allows_a_document_level_object() -> None:
     assert Location(obj="/Info").page is None
 
 
-def test_report_starts_with_no_findings() -> None:
-    assert Report(source=Path("sample.pdf")).findings == ()
+def test_an_outcome_starts_with_no_findings() -> None:
+    assert Outcome(source=Path("sample.pdf")).findings == ()
 
 
 def test_vector_classes_cover_a_to_f() -> None:

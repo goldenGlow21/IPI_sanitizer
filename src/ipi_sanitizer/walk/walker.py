@@ -27,13 +27,24 @@ CURVE_OPERATORS = frozenset({"m", "l", "c", "v", "y", "h"})
 
 @dataclass
 class _State:
-    """The part of the graphics state that decides visibility."""
+    """The part of the graphics state that decides visibility.
+
+    Text state belongs here, not beside it: the specification makes font, size,
+    rendering mode, rise and leading part of the graphics state, so `q` saves
+    them and `Q` restores them. Keeping them outside would leak a `3 Tr` set
+    inside one q/Q block onto every run after it.
+    """
 
     ctm: Matrix = IDENTITY
     fill: Colour = BLACK
     fill_alpha: float = 1.0
     clip: Rect | None = None  # None means nothing has been clipped away
     clip_exact: bool = True
+    font: str | None = None
+    size: float = 0.0
+    render_mode: int = 0
+    rise: float = 0.0
+    leading: float = 0.0
 
 
 def walk(page: pikepdf.Object) -> list[Event]:
@@ -65,13 +76,10 @@ class _Walker:
         self.saved: list[_State] = []
         self.events: list[Event] = []
         self.order = 0
+        # The text and line matrices are reset by BT and are not part of the
+        # graphics state, so q and Q leave them alone.
         self.text_matrix = IDENTITY
         self.line_matrix = IDENTITY
-        self.font: str | None = None
-        self.size = 0.0
-        self.render_mode = 0
-        self.rise = 0.0
-        self.leading = 0.0
         self.path: list[Rect] = []
         self.path_exact = True
         self.pending_clip = False
@@ -124,33 +132,33 @@ class _Walker:
         elif operator == "BT":
             self.text_matrix = self.line_matrix = IDENTITY
         elif operator == "Tf":
-            self.font = str(operands[0])
-            self.size = float(operands[1])
+            self.state.font = str(operands[0])
+            self.state.size = float(operands[1])
         elif operator == "Tm":
             self.text_matrix = self.line_matrix = Matrix(*_floats(operands))
         elif operator == "Td":
             self._next_line(*_floats(operands))
         elif operator == "TD":
             x, y = _floats(operands)
-            self.leading = -y
+            self.state.leading = -y
             self._next_line(x, y)
         elif operator == "TL":
-            self.leading = float(operands[0])
+            self.state.leading = float(operands[0])
         elif operator == "T*":
-            self._next_line(0.0, -self.leading)
+            self._next_line(0.0, -self.state.leading)
         elif operator == "Tr":
-            self.render_mode = int(float(operands[0]))
+            self.state.render_mode = int(float(operands[0]))
         elif operator == "Ts":
-            self.rise = float(operands[0])
+            self.state.rise = float(operands[0])
         elif operator == "Tj":
             self._show(bytes(operands[0]))
         elif operator == "TJ":
             self._show(_joined(operands[0]))
         elif operator == "'":
-            self._next_line(0.0, -self.leading)
+            self._next_line(0.0, -self.state.leading)
             self._show(bytes(operands[0]))
         elif operator == '"':
-            self._next_line(0.0, -self.leading)
+            self._next_line(0.0, -self.state.leading)
             self._show(bytes(operands[2]))
         elif operator in {"BDC", "BMC"}:
             self.marked.append(_optional_content(operator, operands, resources))
@@ -240,15 +248,15 @@ class _Walker:
                 order=0,
                 site=self.site,
                 text=text,
-                origin=rendered.apply(0.0, self.rise),
-                height=self.size * rendered.vertical_scale,
-                render_mode=self.render_mode,
+                origin=rendered.apply(0.0, self.state.rise),
+                height=self.state.size * rendered.vertical_scale,
+                render_mode=self.state.render_mode,
                 fill_colour=self.state.fill,
                 fill_alpha=self.state.fill_alpha,
                 clip=self.state.clip,
                 clip_exact=self.state.clip_exact,
                 optional_content=tuple(name for name in self.marked if name),
-                font=self.font,
+                font=self.state.font,
             )
         )
 

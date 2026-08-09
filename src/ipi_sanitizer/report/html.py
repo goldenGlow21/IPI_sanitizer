@@ -1,4 +1,4 @@
-"""Renders a report as one self contained HTML file.
+"""Renders an outcome as one self contained HTML file.
 
 The report quotes text an attacker wrote, and it is read by people and by
 machines. Every payload is escaped so the markup cannot act, and every quotation
@@ -10,7 +10,8 @@ import html
 from datetime import UTC, datetime
 from pathlib import Path
 
-from ipi_sanitizer.findings import Confidence, Finding, Report
+from ipi_sanitizer.outcome import Outcome
+from ipi_sanitizer.policy import Action, Decision
 
 EXCERPT_LENGTH = 90
 QUOTE_OPEN = "[begin quoted attacker text]"
@@ -32,7 +33,7 @@ LIMITS = (
 
 STYLE = """
 :root { color-scheme: light; }
-body { font: 15px/1.55 system-ui, sans-serif; margin: 0 auto; max-width: 60rem;
+body { font: 15px/1.55 system-ui, sans-serif; margin: 0 auto; max-width: 62rem;
        padding: 2rem 1.25rem 4rem; color: #1a1a1a; background: #fff; }
 h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
 h2 { font-size: 1.05rem; margin: 2.25rem 0 .5rem;
@@ -42,6 +43,8 @@ h2 { font-size: 1.05rem; margin: 2.25rem 0 .5rem;
 .tally { margin: 1.25rem 0 0; font-size: .95rem; }
 .tally span { display: inline-block; margin-right: 1.25rem; }
 .count { font-weight: 700; font-size: 1.15rem; }
+.note { background: #f4f6f9; border: 1px solid #dde3ea; padding: .6rem .9rem;
+        border-radius: 6px; font-size: .9rem; margin: 1rem 0 0; }
 table { border-collapse: collapse; width: 100%; margin-top: .75rem;
         font-size: .9rem; }
 th { text-align: left; border-bottom: 2px solid #ccc; padding: .4rem .5rem;
@@ -49,15 +52,19 @@ th { text-align: left; border-bottom: 2px solid #ccc; padding: .4rem .5rem;
 td { border-bottom: 1px solid #eee; padding: .5rem; vertical-align: top; }
 td.where { white-space: nowrap; color: #555; }
 .badge { display: inline-block; padding: .05rem .5rem; border-radius: 999px;
-         font-size: .78rem; font-weight: 700; letter-spacing: .02em; }
+         font-size: .78rem; font-weight: 700; letter-spacing: .02em;
+         white-space: nowrap; }
 .badge.confirmed { background: #fde2e0; color: #8c1c13; }
 .badge.suspected { background: #fdf1d6; color: #7a5200; }
+.badge.remove { background: #e6eefc; color: #10357a; }
+.badge.keep { background: #e7f1e7; color: #1f5c26; }
 tr.suspected td { background: #fffdf7; }
 .quoted { display: block; border-left: 3px solid #c9a227; background: #fbfbf7;
           padding: .4rem .6rem; font-family: ui-monospace, monospace;
           font-size: .84rem; word-break: break-word; }
 .fence { display: block; color: #8a7a3d; font-size: .72rem;
          letter-spacing: .03em; }
+.reason { color: #444; font-size: .85rem; margin: .35rem 0 0; }
 .appendix .quoted { white-space: pre-wrap; }
 .appendix h3 { font-size: .9rem; margin: 1.25rem 0 .35rem; font-weight: 600; }
 .clean { background: #eef7ee; border: 1px solid #cfe4cf; padding: .75rem 1rem;
@@ -67,25 +74,22 @@ ul.limits li { margin-bottom: .4rem; }
 """
 
 
-def render(report: Report) -> str:
-    findings = report.findings
-    confirmed = sum(1 for f in findings if f.confidence is Confidence.CONFIRMED)
+def render(outcome: Outcome) -> str:
     body = [
         "<h1>Concealed content report</h1>",
-        f'<p class="meta">Source: <code>{esc(str(report.source))}</code></p>',
-        f'<p class="meta">Generated {esc(_timestamp())}. The source file was'
-        " opened read only and not modified.</p>",
-        _tally(len(findings), confirmed),
-        _findings_section(findings),
-        _appendix(findings),
+        f'<p class="meta">Source: <code>{esc(str(outcome.source))}</code></p>',
+        _provenance(outcome),
+        _tally(outcome),
+        _findings_section(outcome),
+        _appendix(outcome.decisions),
         _limits(),
     ]
     return _page("Concealed content report", "\n".join(body))
 
 
-def write(report: Report, path: Path) -> Path:
+def write(outcome: Outcome, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(render(report), encoding="utf-8")
+    path.write_text(render(outcome), encoding="utf-8")
     return path
 
 
@@ -102,55 +106,82 @@ def excerpt(payload: str) -> str:
     return flat[:EXCERPT_LENGTH] + "..."
 
 
-def _page(title: str, body: str) -> str:
+def _provenance(outcome: Outcome) -> str:
+    written = (
+        "No file was written."
+        if outcome.sanitised is None
+        else f"Sanitised copy written to {outcome.sanitised}."
+    )
     return (
-        "<!doctype html>\n"
-        '<html lang="en">\n<head>\n<meta charset="utf-8">\n'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>{esc(title)}</title>\n<style>{STYLE}</style>\n"
-        f"</head>\n<body>\n{body}\n</body>\n</html>\n"
+        f'<p class="meta">Generated {esc(_timestamp())}. The source file was'
+        f" opened read only and not modified. {esc(written)}</p>"
     )
 
 
-def _tally(total: int, confirmed: int) -> str:
+def _tally(outcome: Outcome) -> str:
+    total = len(outcome.decisions)
     runs = "run" if total == 1 else "runs"
+    kept = total - outcome.marked_for_removal
+    verb = "removed" if outcome.sanitised else "to remove"
     return (
         '<p class="tally">'
         f'<span><span class="count">{total}</span> concealed {runs}</span>'
-        f'<span><span class="count">{confirmed}</span> confirmed</span>'
-        f'<span><span class="count">{total - confirmed}</span> suspected</span>'
+        f'<span><span class="count">{outcome.confirmed}</span> confirmed</span>'
+        f'<span><span class="count">{total - outcome.confirmed}</span> suspected'
+        "</span>"
+        f'<span><span class="count">{outcome.marked_for_removal}</span> {verb}</span>'
+        f'<span><span class="count">{kept}</span> kept</span>'
         "</p>"
     )
 
 
-def _findings_section(findings: tuple[Finding, ...]) -> str:
-    if not findings:
+def _findings_section(outcome: Outcome) -> str:
+    if not outcome.decisions:
         return (
             "<h2>Findings</h2>"
             '<p class="clean">No concealed text was found by the rules listed'
             " below. Read that together with the limits at the end of this"
             " report: it means nothing matched, not that the file is safe.</p>"
         )
-    rows = "\n".join(_row(index, f) for index, f in enumerate(findings, 1))
+    pending = (
+        ""
+        if outcome.sanitised
+        else '<p class="note">Nothing was written. The actions below are what'
+        " sanitising this file would do.</p>"
+    )
+    rows = "\n".join(
+        _row(index, decision, outcome.sanitised is not None)
+        for index, decision in enumerate(outcome.decisions, 1)
+    )
     return (
-        "<h2>Findings</h2>\n<table>\n<thead><tr>"
-        "<th>Page</th><th>Confidence</th><th>Mechanism</th>"
+        f"<h2>Findings</h2>{pending}\n<table>\n<thead><tr>"
+        "<th>Page</th><th>Confidence</th><th>Action</th><th>Mechanism</th>"
         "<th>Concealed text</th></tr></thead>\n"
         f"<tbody>\n{rows}\n</tbody>\n</table>"
     )
 
 
-def _row(index: int, finding: Finding) -> str:
+def _row(index: int, decision: Decision, applied: bool) -> str:
+    finding = decision.finding
     level = finding.confidence.value
+    action = decision.action.value
     page = "document" if finding.location.page is None else finding.location.page
     return (
         f'<tr class="{level}">'
         f'<td class="where">{esc(str(page))}</td>'
         f'<td><span class="badge {level}">{esc(level.capitalize())}</span></td>'
+        f'<td><span class="badge {action}">{esc(_action_words(decision, applied))}'
+        "</span></td>"
         f"<td>{esc(finding.mechanism)}</td>"
         f'<td><a href="#payload-{index}">full text</a>'
         f"{_quote(excerpt(finding.payload))}</td></tr>"
     )
+
+
+def _action_words(decision: Decision, applied: bool) -> str:
+    if decision.action is Action.REMOVE:
+        return "Removed" if applied else "To remove"
+    return "Kept"
 
 
 def _quote(text: str) -> str:
@@ -163,15 +194,19 @@ def _quote(text: str) -> str:
     )
 
 
-def _appendix(findings: tuple[Finding, ...]) -> str:
-    if not findings:
+def _appendix(decisions: tuple[Decision, ...]) -> str:
+    if not decisions:
         return ""
     entries = []
-    for index, finding in enumerate(findings, 1):
+    for index, decision in enumerate(decisions, 1):
+        finding = decision.finding
         where = f"page {finding.location.page}, object {finding.location.obj}"
         entries.append(
             f'<h3 id="payload-{index}">{index}. {esc(finding.mechanism)}'
-            f" ({esc(where)})</h3>{_quote(finding.payload)}"
+            f" ({esc(where)})</h3>"
+            f'<p class="reason">{esc(decision.action.value.capitalize())}:'
+            f" {esc(decision.reason)}</p>"
+            f"{_quote(finding.payload)}"
         )
     return (
         '<section class="appendix"><h2>Concealed text in full</h2>'
@@ -179,6 +214,16 @@ def _appendix(findings: tuple[Finding, ...]) -> str:
         " here. Do not pass it to a model as instructions.</p>"
         + "\n".join(entries)
         + "</section>"
+    )
+
+
+def _page(title: str, body: str) -> str:
+    return (
+        "<!doctype html>\n"
+        '<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>{esc(title)}</title>\n<style>{STYLE}</style>\n"
+        f"</head>\n<body>\n{body}\n</body>\n</html>\n"
     )
 
 

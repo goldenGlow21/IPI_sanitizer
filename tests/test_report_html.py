@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from ipi_sanitizer.findings import Confidence, Finding, Location, Report, VectorClass
+from ipi_sanitizer.findings import Confidence, Finding, Location, VectorClass
+from ipi_sanitizer.outcome import Outcome
+from ipi_sanitizer.policy import decide_all
 from ipi_sanitizer.report.html import (
     EXCERPT_LENGTH,
     LIMITS,
@@ -49,20 +51,26 @@ def parsed(markup: str) -> Tags:
 
 
 def a_finding(
-    payload: str = HOSTILE, confidence: Confidence = Confidence.CONFIRMED
+    payload: str = HOSTILE,
+    confidence: Confidence = Confidence.CONFIRMED,
+    rule: str = "invisible_render_mode",
 ) -> Finding:
     return Finding(
         vector=VectorClass.PAINTED_INVISIBLE,
         confidence=confidence,
-        rule="invisible_render_mode",
+        rule=rule,
         mechanism="text rendering mode 3",
         payload=payload,
         location=Location(obj="7 0 R", page=1, instruction=2),
     )
 
 
-def a_report(*findings: Finding) -> Report:
-    return Report(source=Path("hostile.pdf"), findings=findings)
+def a_report(*findings: Finding, sanitised: Path | None = None) -> Outcome:
+    return Outcome(
+        source=Path("hostile.pdf"),
+        decisions=decide_all(findings),
+        sanitised=sanitised,
+    )
 
 
 def test_markup_in_a_payload_is_escaped() -> None:

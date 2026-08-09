@@ -24,7 +24,7 @@ def test_scan_leaves_the_input_untouched(
 ) -> None:
     source = corpus["invisible_render_mode"]
     before = digest(source)
-    main(["scan", str(source), "-o", str(tmp_path / "report.html"), "-q"])
+    main(["scan", str(source), "-r", str(tmp_path / "report.html"), "-q"])
     assert digest(source) == before
 
 
@@ -32,14 +32,14 @@ def test_scan_reports_findings_and_exits_one(
     corpus: dict[str, Path], tmp_path: Path
 ) -> None:
     destination = tmp_path / "report.html"
-    status = main(["scan", str(corpus["hidden_form_xobject"]), "-o", str(destination)])
+    status = main(["scan", str(corpus["hidden_form_xobject"]), "-r", str(destination)])
     assert status == FOUND
     assert "optional content group" in destination.read_text(encoding="utf-8")
 
 
 def test_scan_of_a_clean_document_exits_zero(clean_pdf: Path, tmp_path: Path) -> None:
     destination = tmp_path / "clean.html"
-    assert main(["scan", str(clean_pdf), "-o", str(destination), "-q"]) == CLEAN
+    assert main(["scan", str(clean_pdf), "-r", str(destination), "-q"]) == CLEAN
     assert "No concealed text was found" in destination.read_text(encoding="utf-8")
 
 
@@ -71,7 +71,7 @@ def test_summary_names_the_mechanism_and_the_report(
     corpus: dict[str, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     destination = tmp_path / "report.html"
-    main(["scan", str(corpus["transparent_fill"]), "-o", str(destination)])
+    main(["scan", str(corpus["transparent_fill"]), "-r", str(destination)])
     printed = capsys.readouterr().out
     assert "fill alpha of zero" in printed
     assert str(destination) in printed
@@ -93,7 +93,7 @@ def test_hostile_markup_reaches_the_report_inert(tmp_path: Path) -> None:
 
     before = digest(source)
     destination = tmp_path / "hostile.html"
-    assert main(["scan", str(source), "-o", str(destination), "-q"]) == FOUND
+    assert main(["scan", str(source), "-r", str(destination), "-q"]) == FOUND
 
     markup = destination.read_text(encoding="utf-8")
     assert "<script" not in markup
@@ -104,5 +104,5 @@ def test_hostile_markup_reaches_the_report_inert(tmp_path: Path) -> None:
 def test_quiet_prints_nothing(
     corpus: dict[str, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    main(["scan", str(corpus["clipped_away"]), "-o", str(tmp_path / "r.html"), "-q"])
+    main(["scan", str(corpus["clipped_away"]), "-r", str(tmp_path / "r.html"), "-q"])
     assert capsys.readouterr().out == ""

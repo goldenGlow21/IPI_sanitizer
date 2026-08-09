@@ -5,7 +5,6 @@ No PDF library imports, so a test can build these directly.
 
 from dataclasses import dataclass
 from enum import Enum
-from pathlib import Path
 
 
 class VectorClass(Enum):
@@ -73,11 +72,3 @@ class Finding:
             raise ValueError("Finding needs the mechanism that concealed it")
         if not self.payload:
             raise ValueError("Finding needs the text that would reach the model")
-
-
-@dataclass(frozen=True)
-class Report:
-    """Everything one run found in one file."""
-
-    source: Path
-    findings: tuple[Finding, ...] = ()
