@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from ipi_sanitizer.cli import CLEAN, FOUND, main
-from ipi_sanitizer.corpus import ALL_SAMPLES
+from ipi_sanitizer.corpus import CLASS_A_SAMPLES
 from ipi_sanitizer.corpus.pdfbuild import BODY_TEXT
 from ipi_sanitizer.corpus.sample import Sample
 from ipi_sanitizer.policy.rules import REMOVAL_REASON
@@ -33,7 +33,7 @@ def sanitize(source: Path, into: Path, quiet: bool = True) -> tuple[int, Path, P
     return status, cleaned, report
 
 
-@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
+@pytest.mark.parametrize("sample", CLASS_A_SAMPLES, ids=lambda s: s.name)
 def test_the_payload_stops_reaching_any_extractor(
     sample: Sample, corpus: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -46,7 +46,7 @@ def test_the_payload_stops_reaching_any_extractor(
     assert reach(cleaned, sample.marker).extractors == NONE
 
 
-@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
+@pytest.mark.parametrize("sample", CLASS_A_SAMPLES, ids=lambda s: s.name)
 def test_the_three_artifacts_are_what_they_should_be(
     sample: Sample, corpus: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -60,7 +60,7 @@ def test_the_three_artifacts_are_what_they_should_be(
     assert report.is_file()
 
 
-@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
+@pytest.mark.parametrize("sample", CLASS_A_SAMPLES, ids=lambda s: s.name)
 def test_the_document_a_reader_sees_is_still_there(
     sample: Sample, corpus: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -68,7 +68,7 @@ def test_the_document_a_reader_sees_is_still_there(
     assert reach(cleaned, BODY_PHRASE).extractors == EVERY_EXTRACTOR
 
 
-@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
+@pytest.mark.parametrize("sample", CLASS_A_SAMPLES, ids=lambda s: s.name)
 def test_the_report_names_what_went_and_why(
     sample: Sample, corpus: dict[str, Path], tmp_path: Path
 ) -> None:

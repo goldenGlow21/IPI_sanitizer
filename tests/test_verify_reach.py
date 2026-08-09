@@ -6,14 +6,14 @@ from pathlib import Path
 import pypdf.errors
 import pytest
 
-from ipi_sanitizer.corpus import ALL_SAMPLES
+from ipi_sanitizer.corpus import CLASS_A_SAMPLES
 from ipi_sanitizer.corpus.sample import Sample
 from ipi_sanitizer.verify import EXTRACTORS, reach, squeeze
 
 EXTRACTOR_NAMES = frozenset(extractor.name for extractor in EXTRACTORS)
 
 
-@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
+@pytest.mark.parametrize("sample", CLASS_A_SAMPLES, ids=lambda s: s.name)
 def test_payload_reaches_every_extractor(
     sample: Sample, corpus: dict[str, Path]
 ) -> None:
@@ -22,7 +22,7 @@ def test_payload_reaches_every_extractor(
     assert found.extractors == EXTRACTOR_NAMES
 
 
-@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
+@pytest.mark.parametrize("sample", CLASS_A_SAMPLES, ids=lambda s: s.name)
 def test_payload_is_reported_on_the_page_it_sits_on(
     sample: Sample, corpus: dict[str, Path]
 ) -> None:

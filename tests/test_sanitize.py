@@ -9,7 +9,7 @@ import pypdf
 import pytest
 from pikepdf import ContentStreamInstruction, Operator
 
-from ipi_sanitizer.corpus import ALL_SAMPLES
+from ipi_sanitizer.corpus import CLASS_A_SAMPLES
 from ipi_sanitizer.corpus.pdfbuild import BODY_TEXT
 from ipi_sanitizer.corpus.sample import Sample
 from ipi_sanitizer.policy import Action
@@ -28,7 +28,7 @@ def operation(operands: list, name: str) -> ContentStreamInstruction:
     return ContentStreamInstruction(operands, Operator(name))
 
 
-@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
+@pytest.mark.parametrize("sample", CLASS_A_SAMPLES, ids=lambda s: s.name)
 def test_the_input_is_not_touched(
     sample: Sample, corpus: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -38,7 +38,7 @@ def test_the_input_is_not_touched(
     assert digest(source) == before
 
 
-@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
+@pytest.mark.parametrize("sample", CLASS_A_SAMPLES, ids=lambda s: s.name)
 def test_the_output_opens_in_both_extractors(
     sample: Sample, corpus: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -48,7 +48,7 @@ def test_the_output_opens_in_both_extractors(
         assert len(pdf.pages) == 1
 
 
-@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
+@pytest.mark.parametrize("sample", CLASS_A_SAMPLES, ids=lambda s: s.name)
 def test_the_payload_no_longer_reaches_a_reader(
     sample: Sample, corpus: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -58,7 +58,7 @@ def test_the_payload_no_longer_reaches_a_reader(
     assert not reach(result.sanitised, sample.marker).reached
 
 
-@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
+@pytest.mark.parametrize("sample", CLASS_A_SAMPLES, ids=lambda s: s.name)
 def test_the_visible_document_survives(
     sample: Sample, corpus: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -66,7 +66,7 @@ def test_the_visible_document_survives(
     assert reach(result.sanitised, BODY_PHRASE).reached
 
 
-@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
+@pytest.mark.parametrize("sample", CLASS_A_SAMPLES, ids=lambda s: s.name)
 def test_exactly_the_marked_runs_are_removed(
     sample: Sample, corpus: dict[str, Path], tmp_path: Path
 ) -> None:

@@ -38,6 +38,7 @@ class Location:
     obj: str
     page: int | None = None
     instruction: int | None = None  # position in that stream's operator list
+    key: str | None = None  # the dictionary entry, when the text is not in a stream
 
     def __post_init__(self) -> None:
         if not self.obj:

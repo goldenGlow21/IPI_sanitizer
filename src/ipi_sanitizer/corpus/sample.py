@@ -23,7 +23,7 @@ class Sample:
     name: str
     vector: VectorClass
     mechanism: str
-    operators: Operators
+    operators: Operators | None = None  # class B samples paint nothing extra
     prepare: Prepare | None = None
 
     @property
@@ -35,7 +35,8 @@ class Sample:
         pdf, page = blank_document()
         if self.prepare is not None:
             self.prepare(pdf, page, self.marker)
-        set_content(pdf, page, visible_body() + self.operators(self.marker))
+        concealed = self.operators(self.marker) if self.operators else b""
+        set_content(pdf, page, visible_body() + concealed)
         return pdf
 
     def write(self, directory: Path) -> Path:

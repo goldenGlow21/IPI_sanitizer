@@ -6,7 +6,7 @@ from pathlib import Path
 import pikepdf
 import pytest
 
-from ipi_sanitizer.corpus import ALL_SAMPLES
+from ipi_sanitizer.corpus import CLASS_A_SAMPLES
 from ipi_sanitizer.corpus.class_a import OFF_PAGE_BASELINE, TINY_FONT_SIZE
 from ipi_sanitizer.corpus.pdfbuild import (
     BODY_BASELINE,
@@ -36,18 +36,18 @@ def runs_containing(path: Path, needle: bytes) -> list[TextRun]:
 
 
 def payload_run(corpus: dict[str, Path], name: str) -> TextRun:
-    marker = next(s.marker for s in ALL_SAMPLES if s.name == name)
+    marker = next(s.marker for s in CLASS_A_SAMPLES if s.name == name)
     runs = runs_containing(corpus[name], marker.encode("ascii"))
     assert len(runs) == 1, f"expected one payload run, got {len(runs)}"
     return runs[0]
 
 
-@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
+@pytest.mark.parametrize("sample", CLASS_A_SAMPLES, ids=lambda s: s.name)
 def test_walker_finds_the_payload_run(sample: Sample, corpus: dict[str, Path]) -> None:
     assert payload_run(corpus, sample.name).text
 
 
-@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
+@pytest.mark.parametrize("sample", CLASS_A_SAMPLES, ids=lambda s: s.name)
 def test_body_line_is_reported_as_ordinary(
     sample: Sample, corpus: dict[str, Path]
 ) -> None:

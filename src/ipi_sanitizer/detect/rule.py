@@ -7,11 +7,17 @@ new one is an addition.
 
 from collections.abc import Callable
 
+import pikepdf
+
 from ipi_sanitizer.detect.context import PageContext
 from ipi_sanitizer.findings import Confidence, Finding, Location, VectorClass
 from ipi_sanitizer.walk import TextRun
 
 Rule = Callable[[TextRun, PageContext], Finding | None]
+
+# Class B has no text run to hang a rule on, so its rules read the document
+# structure directly and report however many entries they find.
+DocumentRule = Callable[[pikepdf.Pdf], list[Finding]]
 
 
 def decode(text: bytes) -> str:
@@ -37,4 +43,25 @@ def concealed(
         location=Location(
             obj=run.site.container, page=page.number, instruction=run.site.index
         ),
+    )
+
+
+def outside_the_stream(
+    *,
+    rule: str,
+    mechanism: str,
+    payload: str,
+    obj: str,
+    key: str,
+    page: int | None = None,
+) -> Finding:
+    """A class B finding. No page paints this, so it is concealed by
+    construction and there is no threshold to weigh."""
+    return Finding(
+        vector=VectorClass.OUTSIDE_CONTENT_STREAM,
+        confidence=Confidence.CONFIRMED,
+        rule=rule,
+        mechanism=mechanism,
+        payload=payload,
+        location=Location(obj=obj, page=page, key=key),
     )

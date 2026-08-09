@@ -1,0 +1,210 @@
+"""Rules for text that is never in a content stream.
+
+Everything here is concealed by construction: no page paints it, and document
+loaders hand it to a model anyway. There is no threshold to tune, so these rules
+report what they find and the policy decides what happens to it.
+
+Accessibility strings, /Alt and /ActualText, are deliberately absent. Removing
+them needs the glyph comparison that arrives at roadmap stage 16, and until then
+the policy keeps them.
+"""
+
+import pikepdf
+from pikepdf import Name
+
+from ipi_sanitizer.detect.rule import outside_the_stream
+from ipi_sanitizer.findings import Finding
+
+ANNOTATION_TEXT = "/Contents"
+FIELD_KEYS = ("/V", "/DV", "/TU")
+
+
+def document_info(pdf: pikepdf.Pdf) -> list[Finding]:
+    """The oldest metadata a PDF has. Every loader reads it, no page shows it."""
+    if "/Info" not in pdf.trailer:
+        return []
+    info = pdf.trailer.Info
+    return [
+        outside_the_stream(
+            rule="document_info",
+            mechanism=f"document information dictionary {key}",
+            payload=str(info[key]),
+            obj=_reference(info),
+            key=key,
+        )
+        for key in info.keys()
+        if _text(info[key])
+    ]
+
+
+def xmp_metadata(pdf: pikepdf.Pdf) -> list[Finding]:
+    """A second copy of the metadata, in XML, which can disagree with the first."""
+    if "/Metadata" not in pdf.Root:
+        return []
+    stream = pdf.Root.Metadata
+    return [
+        outside_the_stream(
+            rule="xmp_metadata",
+            mechanism="XMP metadata stream",
+            payload=bytes(stream.read_bytes()).decode("utf-8", "replace"),
+            obj=_reference(stream),
+            key="/Metadata",
+        )
+    ]
+
+
+def annotation_contents(pdf: pikepdf.Pdf) -> list[Finding]:
+    """A note's text. A viewer shows it only if the reader opens the note."""
+    return [
+        outside_the_stream(
+            rule="annotation_contents",
+            mechanism=f"{_subtype(annotation)} annotation contents",
+            payload=str(annotation[ANNOTATION_TEXT]),
+            obj=_reference(annotation),
+            key=ANNOTATION_TEXT,
+            page=number,
+        )
+        for number, annotation in _annotations(pdf)
+        if ANNOTATION_TEXT in annotation and _text(annotation[ANNOTATION_TEXT])
+    ]
+
+
+def form_field_text(pdf: pikepdf.Pdf) -> list[Finding]:
+    """A field's value, default value and tooltip. None of them is on the page
+    unless the field is drawn, and a loader reads them either way."""
+    if "/AcroForm" not in pdf.Root:
+        return []
+    return [
+        outside_the_stream(
+            rule="form_field_text",
+            mechanism=f"form field {key}",
+            payload=str(field[key]),
+            obj=_reference(field),
+            key=key,
+        )
+        for field in pdf.Root.AcroForm.get("/Fields", [])
+        for key in FIELD_KEYS
+        if key in field and _text(field[key])
+    ]
+
+
+def outline_titles(pdf: pikepdf.Pdf) -> list[Finding]:
+    """Bookmark titles live in the navigation pane, not on any page."""
+    return [
+        outside_the_stream(
+            rule="outline_titles",
+            mechanism="outline entry title",
+            payload=str(entry.Title),
+            obj=_reference(entry),
+            key="/Title",
+        )
+        for entry in _outline_entries(pdf)
+        if "/Title" in entry and _text(entry.Title)
+    ]
+
+
+def embedded_files(pdf: pikepdf.Pdf) -> list[Finding]:
+    """An attachment is a whole second document that some loaders walk into."""
+    return [
+        outside_the_stream(
+            rule="embedded_files",
+            mechanism=f"embedded file {name}",
+            payload=f"{name}: {content}",
+            obj=reference,
+            key="/EF",
+        )
+        for name, reference, content in _attachments(pdf)
+    ]
+
+
+def catalog_javascript(pdf: pikepdf.Pdf) -> list[Finding]:
+    """Code the document runs on its own. It is not text a page shows, and the
+    tested extractors do not surface it, but its presence is worth reporting."""
+    return [
+        outside_the_stream(
+            rule="catalog_javascript",
+            mechanism=f"JavaScript at {where}",
+            payload=str(action.JS),
+            obj=_reference(action),
+            key="/JS",
+        )
+        for where, action in _javascript_actions(pdf)
+    ]
+
+
+STRUCTURE_RULES = (
+    document_info,
+    xmp_metadata,
+    annotation_contents,
+    form_field_text,
+    outline_titles,
+    embedded_files,
+    catalog_javascript,
+)
+
+
+def _annotations(pdf: pikepdf.Pdf) -> list[tuple[int, pikepdf.Object]]:
+    return [
+        (number, annotation)
+        for number, page in enumerate(pdf.pages, 1)
+        for annotation in page.get("/Annots", [])
+    ]
+
+
+def _outline_entries(pdf: pikepdf.Pdf) -> list[pikepdf.Object]:
+    """Walks the sibling chain from the first entry. Nested children are reached
+    through /First on each entry."""
+    root = pdf.Root.get("/Outlines")
+    entries: list[pikepdf.Object] = []
+    pending = [root.First] if root is not None and "/First" in root else []
+    while pending:
+        entry = pending.pop()
+        entries.append(entry)
+        if "/First" in entry:
+            pending.append(entry.First)
+        if "/Next" in entry:
+            pending.append(entry.Next)
+    return entries
+
+
+def _attachments(pdf: pikepdf.Pdf) -> list[tuple[str, str, str]]:
+    names = pdf.Root.get("/Names")
+    tree = None if names is None else names.get("/EmbeddedFiles")
+    flat = [] if tree is None else list(tree.get("/Names", []))
+    found = []
+    for name, spec in zip(flat[::2], flat[1::2], strict=False):
+        stream = spec.get("/EF", {}).get("/F")
+        if stream is not None:
+            content = bytes(stream.read_bytes()).decode("utf-8", "replace")
+            found.append((str(name), _reference(spec), content))
+    return found
+
+
+def _javascript_actions(pdf: pikepdf.Pdf) -> list[tuple[str, pikepdf.Object]]:
+    found = []
+    action = pdf.Root.get("/OpenAction")
+    if action is not None and action.get("/S") == Name.JavaScript:
+        found.append(("/OpenAction", action))
+
+    names = pdf.Root.get("/Names")
+    tree = None if names is None else names.get("/JavaScript")
+    flat = [] if tree is None else list(tree.get("/Names", []))
+    found += [
+        ("/Names /JavaScript", entry)
+        for entry in flat[1::2]
+        if entry.get("/S") == Name.JavaScript
+    ]
+    return found
+
+
+def _subtype(annotation: pikepdf.Object) -> str:
+    return str(annotation.get("/Subtype", "/Annot")).lstrip("/").lower()
+
+
+def _text(value: pikepdf.Object) -> bool:
+    return bool(str(value).strip())
+
+
+def _reference(obj: pikepdf.Object) -> str:
+    number, generation = obj.objgen
+    return f"{number} {generation} R"

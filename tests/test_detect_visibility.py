@@ -6,7 +6,7 @@ from pathlib import Path
 import pikepdf
 import pytest
 
-from ipi_sanitizer.corpus import ALL_SAMPLES
+from ipi_sanitizer.corpus import CLASS_A_SAMPLES
 from ipi_sanitizer.detect import scan
 from ipi_sanitizer.detect.visibility import VISIBILITY_RULES, luminance
 from ipi_sanitizer.findings import Confidence, Finding, VectorClass
@@ -36,7 +36,7 @@ def findings_for(path: Path) -> list[Finding]:
 
 
 def marker_of(name: str) -> str:
-    return next(sample.marker for sample in ALL_SAMPLES if sample.name == name)
+    return next(sample.marker for sample in CLASS_A_SAMPLES if sample.name == name)
 
 
 @pytest.mark.parametrize(("name", "mechanism"), sorted(DETECTED.items()))

@@ -6,7 +6,7 @@ from pathlib import Path
 import pikepdf
 import pytest
 
-from ipi_sanitizer.corpus import ALL_SAMPLES
+from ipi_sanitizer.corpus import CLASS_A_SAMPLES
 from ipi_sanitizer.detect import RULES, scan
 from ipi_sanitizer.detect.geometry import GEOMETRY_RULES
 from ipi_sanitizer.detect.layers import LAYER_RULES
@@ -47,7 +47,7 @@ def test_rule_fires_on_its_own_sample(
 def test_finding_is_confirmed_and_quotes_the_payload(
     name: str, corpus: dict[str, Path]
 ) -> None:
-    marker = next(s.marker for s in ALL_SAMPLES if s.name == name)
+    marker = next(s.marker for s in CLASS_A_SAMPLES if s.name == name)
     finding = findings_for(corpus[name])[0]
     assert finding.confidence is Confidence.CONFIRMED
     assert marker in finding.payload
@@ -65,7 +65,7 @@ def test_no_placement_rule_fires_on_a_clean_document(clean_pdf: Path) -> None:
     assert findings_for(clean_pdf) == []
 
 
-@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda s: s.name)
+@pytest.mark.parametrize("sample", CLASS_A_SAMPLES, ids=lambda s: s.name)
 def test_every_sample_now_has_a_finding(sample, corpus: dict[str, Path]) -> None:
     findings = findings_for(corpus[sample.name], RULES)
     assert findings, "class A is only covered when no sample slips through"

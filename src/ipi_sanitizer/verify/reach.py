@@ -1,5 +1,5 @@
 """Answers the one question that decides whether sanitisation worked: can a
-downstream reader still see this text."""
+downstream reader still see this text, through any channel."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,7 +17,8 @@ def squeeze(text: str) -> str:
 @dataclass(frozen=True)
 class Sighting:
     extractor: str
-    page: int  # 1-based, as a reader counts them
+    channel: str
+    page: int | None  # 1-based where the channel belongs to a page
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,10 @@ class Reach:
     def extractors(self) -> frozenset[str]:
         return frozenset(sighting.extractor for sighting in self.sightings)
 
+    @property
+    def channels(self) -> frozenset[str]:
+        return frozenset(sighting.channel for sighting in self.sightings)
+
 
 def reach(
     path: Path, text: str, extractors: tuple[Extractor, ...] = EXTRACTORS
@@ -47,9 +52,9 @@ def reach(
         raise ValueError("cannot search for text that is entirely whitespace")
 
     sightings = [
-        Sighting(extractor.name, number)
+        Sighting(extractor.name, fragment.channel, fragment.page)
         for extractor in extractors
-        for number, page in enumerate(extractor.pages(path), start=1)
-        if needle in squeeze(page)
+        for fragment in extractor.fragments(path)
+        if needle in squeeze(fragment.text)
     ]
     return Reach(text=text, sightings=tuple(sightings))
