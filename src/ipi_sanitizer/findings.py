@@ -34,7 +34,7 @@ class Location:
 
     obj: str
     page: int | None = None
-    stream_offset: int | None = None
+    order: int | None = None  # position in the page's painting order
 
     def __post_init__(self) -> None:
         if not self.obj:
