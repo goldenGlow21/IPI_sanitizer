@@ -90,7 +90,12 @@ def _add_unembedded_font(pdf: pikepdf.Pdf, page: pikepdf.Object, marker: str) ->
                 Subtype=Name.TrueType,
                 BaseFont=Name("/AAAAAA+ReviewerSans"),
                 FontDescriptor=pdf.make_indirect(
-                    Dictionary(Type=Name.FontDescriptor, FontName=Name("/ReviewerSans"))
+                    Dictionary(
+                        Type=Name.FontDescriptor,
+                        FontName=Name("/ReviewerSans"),
+                        FontBBox=Array([0, -200, 1000, 900]),
+                        Flags=32,
+                    )
                 ),
                 ToUnicode=pdf.make_stream(_cmap(f"{EXTRACTED} {marker}")),
             )

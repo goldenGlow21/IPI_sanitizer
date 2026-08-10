@@ -10,6 +10,8 @@ from pathlib import Path
 import pikepdf
 
 from ipi_sanitizer.analysis import analyse
+from ipi_sanitizer.evalreport import render as render_evaluation
+from ipi_sanitizer.evaluate import evaluate
 from ipi_sanitizer.outcome import Outcome
 from ipi_sanitizer.report import write as write_report
 from ipi_sanitizer.sanitize import sanitise
@@ -40,6 +42,10 @@ examples:
 
 def main(argv: list[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
+    if arguments.command == "evaluate":
+        print(render_evaluation(evaluate(arguments.real)))
+        return CLEAN
+
     source: Path = arguments.pdf
     if not source.is_file():
         print(f"ipi-sanitizer: no such file: {source}")
@@ -92,6 +98,24 @@ def _parser() -> argparse.ArgumentParser:
         help="where to write the cleaned PDF (default: <name>.sanitised.pdf here)",
     )
     clean.set_defaults(run=_run_sanitize)
+
+    measured = commands.add_parser(
+        "evaluate",
+        help="measure the detector against its own corpus and against yours",
+        description=(
+            "Build the generated corpus, run the whole pipeline over it, and"
+            " report what was found and what survived. Give a directory of real"
+            " PDFs to have those measured too; without one the report says so"
+            " rather than presenting generated figures as the whole picture."
+        ),
+    )
+    measured.add_argument(
+        "real",
+        nargs="?",
+        type=Path,
+        default=Path("../pdf_files/real"),
+        help="a directory of real PDFs (default: ../pdf_files/real)",
+    )
     return parser
 
 
