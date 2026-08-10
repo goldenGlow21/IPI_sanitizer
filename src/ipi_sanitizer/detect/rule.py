@@ -20,12 +20,6 @@ Rule = Callable[[TextRun, PageContext], Finding | None]
 DocumentRule = Callable[[pikepdf.Pdf], list[Finding]]
 
 
-def decode(text: bytes) -> str:
-    """Simple fonts encode one byte per glyph, and Latin-1 maps every byte, so
-    this never raises. A mapping that lies about its glyphs is class C."""
-    return text.decode("latin-1")
-
-
 def concealed(
     run: TextRun,
     page: PageContext,
@@ -33,16 +27,19 @@ def concealed(
     rule: str,
     mechanism: str,
     confidence: Confidence,
+    vector: VectorClass = VectorClass.PAINTED_INVISIBLE,
+    replacement: bytes | None = None,
 ) -> Finding:
     return Finding(
-        vector=VectorClass.PAINTED_INVISIBLE,
+        vector=vector,
         confidence=confidence,
         rule=rule,
         mechanism=mechanism,
-        payload=decode(run.text),
+        payload=run.characters,
         location=Location(
             obj=run.site.container, page=page.number, instruction=run.site.index
         ),
+        replacement=replacement,
     )
 
 

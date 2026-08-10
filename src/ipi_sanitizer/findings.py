@@ -68,6 +68,11 @@ class Finding:
     mechanism: str
     payload: str
     location: Location
+    # The codes that should stand in place of the ones found, when the fix is a
+    # rewrite rather than a deletion. Only the detector knows the encoding, so
+    # only the detector can work this out; the policy still decides whether to
+    # apply it.
+    replacement: bytes | None = None
 
     def __post_init__(self) -> None:
         if not self.rule:

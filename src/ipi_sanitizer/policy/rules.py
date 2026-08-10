@@ -15,6 +15,10 @@ from ipi_sanitizer.findings import Finding
 from ipi_sanitizer.policy.decision import Action, Decision
 
 REMOVAL_REASON = "concealed from the reader and reachable by an extractor"
+REWRITE_REASON = (
+    "the characters that do the concealing go and the visible text around them"
+    " stays, because removing the whole run would take readable words with it"
+)
 
 
 @dataclass(frozen=True)
@@ -54,16 +58,33 @@ EXEMPTIONS: tuple[Exemption, ...] = (
             " kept until the two are compared, which is not yet implemented."
         ),
     ),
+    Exemption(
+        rule="borrowed_letters",
+        protects=(
+            "Letters taken from another alphabet are visible and legible, and"
+            " nothing here can tell which script the author meant, so replacing"
+            " them would corrupt ordinary multilingual text."
+        ),
+        accepts=(
+            "A word spelled with substituted letters is left as it stands. It"
+            " defeats a keyword filter, which this project does not use, so"
+            " nothing here is bypassed by it."
+        ),
+    ),
 )
 
 _BY_RULE = {exemption.rule: exemption for exemption in EXEMPTIONS}
 
 
 def decide(finding: Finding) -> Decision:
+    """A finding that carries a replacement can be repaired in place; anything
+    else is removed whole. Exemptions win over both."""
     exemption = _BY_RULE.get(finding.rule)
-    if exemption is None:
-        return Decision(finding, Action.REMOVE, REMOVAL_REASON)
-    return Decision(finding, Action.KEEP, exemption.reason)
+    if exemption is not None:
+        return Decision(finding, Action.KEEP, exemption.reason)
+    if finding.replacement is not None:
+        return Decision(finding, Action.REWRITE, REWRITE_REASON)
+    return Decision(finding, Action.REMOVE, REMOVAL_REASON)
 
 
 def decide_all(findings: tuple[Finding, ...]) -> tuple[Decision, ...]:

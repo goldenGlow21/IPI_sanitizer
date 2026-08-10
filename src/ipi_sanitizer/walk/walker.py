@@ -15,6 +15,7 @@ from pikepdf import Dictionary
 
 from ipi_sanitizer.walk.events import Colour, Event, FilledRectangle, Site, TextRun
 from ipi_sanitizer.walk.geometry import IDENTITY, Matrix, Rect
+from ipi_sanitizer.walk.textdecode import CodeMap, decode, to_unicode
 
 BLACK: Colour = (0.0, 0.0, 0.0)
 NOTHING = Rect(0.0, 0.0, -1.0, -1.0)  # an empty clip: contains() is always False
@@ -41,6 +42,7 @@ class _State:
     clip: Rect | None = None  # None means nothing has been clipped away
     clip_exact: bool = True
     font: str | None = None
+    codes: CodeMap | None = None  # the active font's declared meaning per code
     size: float = 0.0
     render_mode: int = 0
     rise: float = 0.0
@@ -133,6 +135,7 @@ class _Walker:
             self.text_matrix = self.line_matrix = IDENTITY
         elif operator == "Tf":
             self.state.font = str(operands[0])
+            self.state.codes = to_unicode(_lookup(resources, "/Font", str(operands[0])))
             self.state.size = float(operands[1])
         elif operator == "Tm":
             self.text_matrix = self.line_matrix = Matrix(*_floats(operands))
@@ -248,6 +251,7 @@ class _Walker:
                 order=0,
                 site=self.site,
                 text=text,
+                characters=decode(text, self.state.codes),
                 origin=rendered.apply(0.0, self.state.rise),
                 height=self.state.size * rendered.vertical_scale,
                 render_mode=self.state.render_mode,

@@ -6,6 +6,7 @@ the registry and nothing else.
 
 import pikepdf
 
+from ipi_sanitizer.detect.characters import CHARACTER_RULES
 from ipi_sanitizer.detect.context import PageContext, document_context
 from ipi_sanitizer.detect.geometry import GEOMETRY_RULES
 from ipi_sanitizer.detect.layers import LAYER_RULES
@@ -14,7 +15,9 @@ from ipi_sanitizer.detect.structure import STRUCTURE_RULES
 from ipi_sanitizer.detect.visibility import VISIBILITY_RULES
 from ipi_sanitizer.findings import Finding
 
-RULES: tuple[Rule, ...] = VISIBILITY_RULES + GEOMETRY_RULES + LAYER_RULES
+RULES: tuple[Rule, ...] = (
+    VISIBILITY_RULES + GEOMETRY_RULES + LAYER_RULES + CHARACTER_RULES
+)
 DOCUMENT_RULES: tuple[DocumentRule, ...] = STRUCTURE_RULES
 
 

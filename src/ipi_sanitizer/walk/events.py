@@ -27,7 +27,8 @@ class TextRun:
 
     order: int
     site: Site
-    text: bytes
+    text: bytes  # the codes the operator shows
+    characters: str  # what those codes mean, which is what an extractor returns
     origin: tuple[float, float]  # device space, where the baseline starts
     height: float  # font size after every matrix, in points
     render_mode: int

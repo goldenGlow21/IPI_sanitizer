@@ -17,16 +17,25 @@ SHOW_OPERATORS = frozenset({"Tj", "TJ", "'", '"'})
 
 
 def remove_marked(pdf: pikepdf.Pdf, decisions: tuple[Decision, ...]) -> int:
-    """Applies every removal the policy asked for. Returns how many went."""
+    """Applies every edit the policy asked for. Returns how many were made."""
     return remove_marked_runs(pdf, decisions) + remove_marked_entries(pdf, decisions)
 
 
 def remove_marked_runs(pdf: pikepdf.Pdf, decisions: tuple[Decision, ...]) -> int:
-    """Deletes every run the policy marked for removal. Returns how many went."""
-    removed = 0
-    for reference, indices in _targets(decisions, "instruction").items():
-        removed += _rewrite(pdf, pdf.get_object(*_objgen(reference)), indices)
-    return removed
+    """Drops the runs marked for removal and repairs the ones marked for
+    rewriting. Both edit one operator and leave the rest of the stream alone."""
+    edited = 0
+    containers = set(_by_container(decisions, Action.REMOVE)) | set(
+        _by_container(decisions, Action.REWRITE)
+    )
+    for reference in containers:
+        edited += _edit(
+            pdf,
+            pdf.get_object(*_objgen(reference)),
+            drops=_by_container(decisions, Action.REMOVE).get(reference, {}),
+            repairs=_by_container(decisions, Action.REWRITE).get(reference, {}),
+        )
+    return edited
 
 
 def remove_marked_entries(pdf: pikepdf.Pdf, decisions: tuple[Decision, ...]) -> int:
@@ -86,13 +95,54 @@ def _targets(decisions: tuple[Decision, ...], field: str) -> dict[str, set]:
     return targets
 
 
-def _rewrite(pdf: pikepdf.Pdf, container: pikepdf.Object, indices: set[int]) -> int:
+def _by_container(
+    decisions: tuple[Decision, ...], action: Action
+) -> dict[str, dict[int, bytes | None]]:
+    """Instruction index to replacement, grouped by the stream that holds it."""
+    grouped: dict[str, dict[int, bytes | None]] = defaultdict(dict)
+    for decision in decisions:
+        location = decision.finding.location
+        if decision.action is action and location.instruction is not None:
+            grouped[location.obj][location.instruction] = decision.finding.replacement
+    return grouped
+
+
+def repaired(
+    instruction: ContentStreamInstruction, text: bytes
+) -> ContentStreamInstruction:
+    """The same operator showing cleaned codes.
+
+    A TJ array is collapsed to one string, so the kerning it carried between its
+    pieces is lost. The alternative is guessing which piece each dropped code
+    belonged to, and a wrong guess moves visible text.
+    """
+    operator = str(instruction.operator)
+    shown = pikepdf.String(text)
+    if operator == "TJ":
+        return _operation([pikepdf.Array([shown])], operator)
+    if operator == '"':
+        word, character, _old = instruction.operands
+        return _operation([word, character, shown], operator)
+    return _operation([shown], operator)
+
+
+def _edit(
+    pdf: pikepdf.Pdf,
+    container: pikepdf.Object,
+    drops: dict[int, bytes | None],
+    repairs: dict[int, bytes | None],
+) -> int:
     kept: list[ContentStreamInstruction] = []
-    removed = 0
+    edited = 0
     for index, instruction in enumerate(pikepdf.parse_content_stream(container)):
-        if index in indices and str(instruction.operator) in SHOW_OPERATORS:
+        if str(instruction.operator) not in SHOW_OPERATORS:
+            kept.append(instruction)
+        elif index in drops:
             kept.extend(replacement(instruction))
-            removed += 1
+            edited += 1
+        elif index in repairs:
+            kept.append(repaired(instruction, repairs[index] or b""))
+            edited += 1
         else:
             kept.append(instruction)
 
@@ -101,7 +151,7 @@ def _rewrite(pdf: pikepdf.Pdf, container: pikepdf.Object, indices: set[int]) -> 
         container.Contents = pdf.make_stream(data)
     else:  # a form XObject, which is the stream itself
         container.write(data)
-    return removed
+    return edited
 
 
 def _operation(

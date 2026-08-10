@@ -34,6 +34,9 @@ LIMITS = (
     "JavaScript is reported because a document that runs code is worth knowing"
     " about, but neither tested extractor surfaces it, so it is not shown to be"
     " a path into a text pipeline.",
+    "Letters borrowed from another alphabet are reported but left alone. Which"
+    " script the author meant cannot be known here, and substituting one would"
+    " corrupt ordinary multilingual text.",
     "Superseded revisions and unreferenced objects are not reported. Sanitising"
     " rebuilds the file from its object graph, so they do not survive it, but a"
     " scan will not tell you they were there.",

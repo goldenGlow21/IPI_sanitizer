@@ -1,8 +1,8 @@
 """What the sanitizer will do about a finding, and why.
 
-There are two actions and no third. A category for "leave it but worry about it"
-would let a decision be deferred forever, and the report already carries the
-confidence level that doubt belongs in.
+Every action is an edit that either happens or does not. There is no category for
+"leave it but worry about it": that would let a decision be deferred forever, and
+the report already carries the confidence level that doubt belongs in.
 """
 
 from dataclasses import dataclass
@@ -12,7 +12,8 @@ from ipi_sanitizer.findings import Finding
 
 
 class Action(Enum):
-    REMOVE = "remove"
+    REMOVE = "remove"  # the whole thing goes
+    REWRITE = "rewrite"  # only the offending characters go, the rest stays
     KEEP = "keep"
 
 
