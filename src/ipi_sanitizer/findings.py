@@ -38,7 +38,10 @@ class Location:
     obj: str
     page: int | None = None
     instruction: int | None = None  # position in that stream's operator list
-    key: str | None = None  # the dictionary entry, when the text is not in a stream
+    # The entry to unset, when the text is not in a stream. A path such as
+    # "/Names/EmbeddedFiles" reaches an entry inside a dictionary that has no
+    # object number of its own and so cannot be addressed directly.
+    key: str | None = None
 
     def __post_init__(self) -> None:
         if not self.obj:

@@ -10,15 +10,12 @@ from ipi_sanitizer.detect.context import PageContext, document_context
 from ipi_sanitizer.detect.geometry import GEOMETRY_RULES
 from ipi_sanitizer.detect.layers import LAYER_RULES
 from ipi_sanitizer.detect.rule import DocumentRule, Rule
+from ipi_sanitizer.detect.structure import STRUCTURE_RULES
 from ipi_sanitizer.detect.visibility import VISIBILITY_RULES
 from ipi_sanitizer.findings import Finding
 
 RULES: tuple[Rule, ...] = VISIBILITY_RULES + GEOMETRY_RULES + LAYER_RULES
-
-# STRUCTURE_RULES stay out of the default until the writer can act on them at
-# roadmap stage 13. A report that says a metadata entry was removed while it is
-# still in the file is worse than a report that has not looked yet.
-DOCUMENT_RULES: tuple[DocumentRule, ...] = ()
+DOCUMENT_RULES: tuple[DocumentRule, ...] = STRUCTURE_RULES
 
 
 def scan_page(page: PageContext, rules: tuple[Rule, ...] = RULES) -> list[Finding]:

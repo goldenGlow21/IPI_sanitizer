@@ -12,7 +12,7 @@ from ipi_sanitizer.detect import RULES, scan
 from ipi_sanitizer.detect.rule import Rule
 from ipi_sanitizer.outcome import Outcome
 from ipi_sanitizer.policy import decide_all
-from ipi_sanitizer.sanitize.rewrite import remove_marked_runs
+from ipi_sanitizer.sanitize.rewrite import remove_marked
 
 
 def sanitise(
@@ -25,7 +25,7 @@ def sanitise(
 
     with pikepdf.open(source) as pdf:
         decisions = decide_all(tuple(scan(pdf, rules)))
-        removed = remove_marked_runs(pdf, decisions)
+        removed = remove_marked(pdf, decisions)
         destination.parent.mkdir(parents=True, exist_ok=True)
         pdf.save(destination)
 

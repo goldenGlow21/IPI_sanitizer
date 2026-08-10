@@ -1,8 +1,9 @@
-"""Takes the marked text out of a document's content streams.
+"""Takes the marked content out of a document.
 
-Only the operator that shows the glyphs is touched. The graphics state around it
-is left alone, so nothing that follows shifts, and the edit is the smallest one
-that removes the text.
+Text painted on a page lives in a content stream, so a run is removed by dropping
+the operator that shows it. Everything in class B lives in a dictionary, so it is
+removed by unsetting the entry that holds it. Both are the smallest edit that
+removes the text: nothing around either one moves.
 """
 
 from collections import defaultdict
@@ -15,12 +16,42 @@ from ipi_sanitizer.policy import Action, Decision
 SHOW_OPERATORS = frozenset({"Tj", "TJ", "'", '"'})
 
 
+def remove_marked(pdf: pikepdf.Pdf, decisions: tuple[Decision, ...]) -> int:
+    """Applies every removal the policy asked for. Returns how many went."""
+    return remove_marked_runs(pdf, decisions) + remove_marked_entries(pdf, decisions)
+
+
 def remove_marked_runs(pdf: pikepdf.Pdf, decisions: tuple[Decision, ...]) -> int:
     """Deletes every run the policy marked for removal. Returns how many went."""
     removed = 0
-    for reference, indices in _targets(decisions).items():
+    for reference, indices in _targets(decisions, "instruction").items():
         removed += _rewrite(pdf, pdf.get_object(*_objgen(reference)), indices)
     return removed
+
+
+def remove_marked_entries(pdf: pikepdf.Pdf, decisions: tuple[Decision, ...]) -> int:
+    """Unsets the dictionary entries the policy marked. An entry two rules both
+    name is only counted once, because the file only loses it once."""
+    removed = 0
+    for reference, keys in _targets(decisions, "key").items():
+        container = pdf.get_object(*_objgen(reference))
+        removed += sum(_unset(container, key) for key in sorted(keys))
+    return removed
+
+
+def _unset(container: pikepdf.Object, key: str) -> bool:
+    """Follows a key path and drops the last entry. Returns whether anything
+    went: two rules can name the same entry, and the file only loses it once."""
+    *parents, last = key.lstrip("/").split("/")
+    target = container
+    for parent in parents:
+        target = target.get(f"/{parent}")
+        if target is None:
+            return False
+    if f"/{last}" not in target:
+        return False
+    del target[f"/{last}"]
+    return True
 
 
 def replacement(
@@ -45,12 +76,13 @@ def replacement(
     return []
 
 
-def _targets(decisions: tuple[Decision, ...]) -> dict[str, set[int]]:
-    targets: dict[str, set[int]] = defaultdict(set)
+def _targets(decisions: tuple[Decision, ...], field: str) -> dict[str, set]:
+    targets: dict[str, set] = defaultdict(set)
     for decision in decisions:
         location = decision.finding.location
-        if decision.action is Action.REMOVE and location.instruction is not None:
-            targets[location.obj].add(location.instruction)
+        where = getattr(location, field)
+        if decision.action is Action.REMOVE and where is not None:
+            targets[location.obj].add(where)
     return targets
 
 

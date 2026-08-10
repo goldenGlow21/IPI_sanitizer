@@ -41,13 +41,13 @@ def xmp_metadata(pdf: pikepdf.Pdf) -> list[Finding]:
     """A second copy of the metadata, in XML, which can disagree with the first."""
     if "/Metadata" not in pdf.Root:
         return []
-    stream = pdf.Root.Metadata
     return [
         outside_the_stream(
             rule="xmp_metadata",
             mechanism="XMP metadata stream",
-            payload=bytes(stream.read_bytes()).decode("utf-8", "replace"),
-            obj=_reference(stream),
+            payload=bytes(pdf.Root.Metadata.read_bytes()).decode("utf-8", "replace"),
+            # The catalog holds the reference, so that is what has to be unset.
+            obj=_reference(pdf.Root),
             key="/Metadata",
         )
     ]
@@ -110,10 +110,12 @@ def embedded_files(pdf: pikepdf.Pdf) -> list[Finding]:
             rule="embedded_files",
             mechanism=f"embedded file {name}",
             payload=f"{name}: {content}",
-            obj=reference,
-            key="/EF",
+            # The whole name tree branch goes. Unsetting only the file itself
+            # leaves a specification pointing at nothing, which pypdf rejects.
+            obj=_reference(pdf.Root),
+            key="/Names/EmbeddedFiles",
         )
-        for name, reference, content in _attachments(pdf)
+        for name, content in _attachments(pdf)
     ]
 
 
@@ -125,10 +127,10 @@ def catalog_javascript(pdf: pikepdf.Pdf) -> list[Finding]:
             rule="catalog_javascript",
             mechanism=f"JavaScript at {where}",
             payload=str(action.JS),
-            obj=_reference(action),
-            key="/JS",
+            obj=_reference(pdf.Root),
+            key=key,
         )
-        for where, action in _javascript_actions(pdf)
+        for where, key, action in _javascript_actions(pdf)
     ]
 
 
@@ -167,34 +169,37 @@ def _outline_entries(pdf: pikepdf.Pdf) -> list[pikepdf.Object]:
     return entries
 
 
-def _attachments(pdf: pikepdf.Pdf) -> list[tuple[str, str, str]]:
-    names = pdf.Root.get("/Names")
-    tree = None if names is None else names.get("/EmbeddedFiles")
-    flat = [] if tree is None else list(tree.get("/Names", []))
+def _attachments(pdf: pikepdf.Pdf) -> list[tuple[str, str]]:
     found = []
-    for name, spec in zip(flat[::2], flat[1::2], strict=False):
+    for name, spec in _name_tree(pdf, "/EmbeddedFiles"):
         stream = spec.get("/EF", {}).get("/F")
         if stream is not None:
-            content = bytes(stream.read_bytes()).decode("utf-8", "replace")
-            found.append((str(name), _reference(spec), content))
+            found.append((name, bytes(stream.read_bytes()).decode("utf-8", "replace")))
     return found
 
 
-def _javascript_actions(pdf: pikepdf.Pdf) -> list[tuple[str, pikepdf.Object]]:
+def _javascript_actions(pdf: pikepdf.Pdf) -> list[tuple[str, str, pikepdf.Object]]:
     found = []
     action = pdf.Root.get("/OpenAction")
     if action is not None and action.get("/S") == Name.JavaScript:
-        found.append(("/OpenAction", action))
-
-    names = pdf.Root.get("/Names")
-    tree = None if names is None else names.get("/JavaScript")
-    flat = [] if tree is None else list(tree.get("/Names", []))
+        found.append(("/OpenAction", "/OpenAction", action))
     found += [
-        ("/Names /JavaScript", entry)
-        for entry in flat[1::2]
+        ("the name tree", "/Names/JavaScript", entry)
+        for _name, entry in _name_tree(pdf, "/JavaScript")
         if entry.get("/S") == Name.JavaScript
     ]
     return found
+
+
+def _name_tree(pdf: pikepdf.Pdf, branch: str) -> list[tuple[str, pikepdf.Object]]:
+    """A name tree stores its entries as a flat array of alternating name and
+    value. Nested /Kids are not followed; no generator writes them here."""
+    names = pdf.Root.get("/Names")
+    tree = None if names is None else names.get(branch)
+    flat = [] if tree is None else list(tree.get("/Names", []))
+    return [
+        (str(name), value) for name, value in zip(flat[::2], flat[1::2], strict=False)
+    ]
 
 
 def _subtype(annotation: pikepdf.Object) -> str:
