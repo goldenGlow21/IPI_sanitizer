@@ -59,6 +59,18 @@ EXEMPTIONS: tuple[Exemption, ...] = (
         ),
     ),
     Exemption(
+        rule="unverifiable_font",
+        protects=(
+            "A font whose glyphs the file does not describe may be mapping its"
+            " codes perfectly honestly, and dropping that mapping would leave"
+            " text nobody can read, on no evidence that anything is wrong."
+        ),
+        accepts=(
+            "A font that cannot be checked is left in place, so a mapping that"
+            " does lie is kept along with the ones that do not."
+        ),
+    ),
+    Exemption(
         rule="borrowed_letters",
         protects=(
             "Letters taken from another alphabet are visible and legible, and"
