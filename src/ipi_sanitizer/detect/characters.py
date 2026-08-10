@@ -4,12 +4,15 @@ These survive every structural check because the run they sit in is an ordinary
 visible run: right colour, right size, on the page. What is concealed is inside
 the string.
 
-Two kinds, and they are not the same problem:
+Only one kind is reported: characters that take no space. A reader sees nothing;
+a tokeniser sees text. These are removed and the visible characters around them
+stay.
 
-- Characters that take no space. A reader sees nothing; a tokeniser sees text.
-  These are removed, and the visible characters around them stay.
-- Letters borrowed from another alphabet. These are visible and legible, so
-  nothing here can say which script was meant. They are reported and kept.
+Letters borrowed from another alphabet were reported here and no longer are. On
+sixteen real papers the rule found 164 pieces of ordinary mathematics, such as a
+Greek variable beside a Latin one, and no payload. Nothing in a document says
+which alphabet its author meant, and the substitution defeats keyword filters,
+which this project does not use.
 """
 
 import unicodedata
@@ -28,10 +31,6 @@ SOFT_HYPHEN = "\u00ad"
 TAG_RANGE = range(0xE0000, 0xE0080)  # invisible to a renderer, text to a tokeniser
 KEPT_CONTROLS = frozenset("\t\n\r")
 
-# Scripts a homoglyph attack borrows from. Anything outside them, such as Han or
-# Hangul, is ordinary multilingual text and never mixes at the level of a word.
-CONFUSABLE_SCRIPTS = ("LATIN", "CYRILLIC", "GREEK")
-
 
 def occupies_no_space(character: str) -> bool:
     if character in KEPT_CONTROLS:
@@ -45,31 +44,19 @@ def occupies_no_space(character: str) -> bool:
     )
 
 
-def script_of(character: str) -> str | None:
-    """The alphabet a letter belongs to, taken from its Unicode name. Only
-    letters have one; digits and punctuation are shared and say nothing."""
-    if not character.isalpha():
-        return None
-    name = unicodedata.name(character, "")
-    return next((script for script in CONFUSABLE_SCRIPTS if script in name), None)
+def strip_invisible(text: bytes, characters: str, width: int = 1) -> bytes:
+    """Drops the codes whose characters take no space.
 
-
-def mixed_script_words(text: str) -> list[str]:
-    """Words built from more than one alphabet. A word is normally written in
-    one, so two is the signal that some letters were substituted."""
-    return [
-        word
-        for word in text.split()
-        if len({s for s in map(script_of, word) if s is not None}) > 1
+    Working in code space rather than character space means the result needs no
+    re-encoding. A composite font addresses two bytes at a time, so the codes are
+    taken a width at a time and not a byte at a time.
+    """
+    codes = [
+        text[at : at + width] for at in range(0, len(text) - len(text) % width, width)
     ]
-
-
-def strip_invisible(text: bytes, characters: str) -> bytes:
-    """Drops the codes whose characters take no space. Working in code space
-    rather than character space means the result needs no re-encoding."""
-    return bytes(
+    return b"".join(
         code
-        for code, character in zip(text, characters, strict=False)
+        for code, character in zip(codes, characters, strict=False)
         if not occupies_no_space(character)
     )
 
@@ -86,25 +73,11 @@ def invisible_characters(run: TextRun, page: PageContext) -> Finding | None:
         + ", ".join(sorted({_describe(c) for c in found})),
         confidence=Confidence.CONFIRMED,
         vector=VectorClass.UNICODE,
-        replacement=strip_invisible(run.text, run.characters),
+        replacement=strip_invisible(run.text, run.characters, run.code_width),
     )
 
 
-def borrowed_letters(run: TextRun, page: PageContext) -> Finding | None:
-    words = mixed_script_words(run.characters)
-    if not words:
-        return None
-    return concealed(
-        run,
-        page,
-        rule="borrowed_letters",
-        mechanism=f"letters from more than one alphabet in {', '.join(words[:3])}",
-        confidence=Confidence.SUSPECTED,
-        vector=VectorClass.UNICODE,
-    )
-
-
-CHARACTER_RULES = (invisible_characters, borrowed_letters)
+CHARACTER_RULES = (invisible_characters,)
 
 
 def _describe(character: str) -> str:

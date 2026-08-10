@@ -33,9 +33,13 @@ class PageContext:
         no text, in which case no size rule can say anything."""
         return max((run.height for run in self.text_runs), default=0.0)
 
-    def background_under(self, run: TextRun) -> Colour:
+    def background_under(self, run: TextRun) -> Colour | None:
         """The colour a reader would see behind this run: the last fill painted
-        over its origin before it, or the paper if nothing was."""
+        over its origin before it, or the paper if nothing was.
+
+        None when that fill was chosen in a colour space this cannot read, which
+        means no rule may say anything about the contrast here.
+        """
         earlier = [
             fill
             for fill in self._fills

@@ -14,6 +14,7 @@ whatever the viewer substitutes.
 import pikepdf
 from pikepdf import Name
 
+from ipi_sanitizer.detect.context import PageContext
 from ipi_sanitizer.detect.glyphnames import character_for
 from ipi_sanitizer.findings import Confidence, Finding, Location, VectorClass
 from ipi_sanitizer.walk.textdecode import to_unicode
@@ -48,12 +49,12 @@ DEFAULT_ENCODING = "latin-1"
 EMBEDDED_KEYS = ("/FontFile", "/FontFile2", "/FontFile3")
 
 
-def remapped_glyphs(pdf: pikepdf.Pdf) -> list[Finding]:
+def remapped_glyphs(pdf: pikepdf.Pdf, pages: list[PageContext]) -> list[Finding]:
     """A code whose glyph and whose declared character disagree."""
     found = []
     for reference, font in _fonts(pdf):
         drawn = drawn_characters(font)
-        declared = to_unicode(font) or {}
+        declared = declared_characters(font)
         comparable = sorted(drawn.keys() & declared.keys())
         wrong = [code for code in comparable if drawn[code] != declared[code]]
         if wrong:
@@ -61,7 +62,7 @@ def remapped_glyphs(pdf: pikepdf.Pdf) -> list[Finding]:
     return found
 
 
-def unverifiable_fonts(pdf: pikepdf.Pdf) -> list[Finding]:
+def unverifiable_fonts(pdf: pikepdf.Pdf, pages: list[PageContext]) -> list[Finding]:
     """Fonts whose glyphs this cannot see, so the comparison above cannot run."""
     found = []
     for reference, font in _fonts(pdf):
@@ -69,6 +70,12 @@ def unverifiable_fonts(pdf: pikepdf.Pdf) -> list[Finding]:
         if reason is not None and "/ToUnicode" in font:
             found.append(_unverifiable(reference, font, reason))
     return found
+
+
+def declared_characters(font: pikepdf.Object) -> dict[int, str]:
+    """What the font's own CMap says each code means."""
+    encoding = to_unicode(font)
+    return {} if encoding is None else encoding.mapping
 
 
 def drawn_characters(font: pikepdf.Object) -> dict[int, str]:
@@ -136,7 +143,16 @@ def _why_unverifiable(font: pikepdf.Object) -> str | None:
 
 
 def _descriptor(font: pikepdf.Object) -> pikepdf.Object | dict:
-    return font.get("/FontDescriptor") or {}
+    """A composite font keeps its descriptor on the descendant, so looking only
+    at the top level reports every embedded CID font as not embedded."""
+    direct = font.get("/FontDescriptor")
+    if direct is not None:
+        return direct
+    for child in font.get("/DescendantFonts") or []:
+        found = child.get("/FontDescriptor")
+        if found is not None:
+            return found
+    return {}
 
 
 def _mismatch(
@@ -174,7 +190,7 @@ def _unverifiable(reference: str, font: pikepdf.Object, reason: str) -> Finding:
         confidence=Confidence.SUSPECTED,
         rule="unverifiable_font",
         mechanism=f"{_name(font)} declares a mapping that cannot be checked: {reason}",
-        payload=f"{_name(font)} declares {len(to_unicode(font) or {})} codes",
+        payload=f"{_name(font)} declares {len(declared_characters(font))} codes",
         location=Location(obj=reference, key="/ToUnicode"),
     )
 

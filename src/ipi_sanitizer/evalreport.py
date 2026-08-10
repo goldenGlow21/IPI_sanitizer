@@ -15,8 +15,16 @@ NO_REAL_SAMPLES = (
 )
 
 REAL_CAVEAT = (
-    "The real samples have no ground truth, so none of the columns above is a"
-    " score. They say what changed, not whether the change was right."
+    "Apart from the known column, nothing above is a score. The counts say what"
+    " changed, not whether each change was right, because only the planted text"
+    " is known and the rest of each document is not."
+)
+
+NO_GROUND_TRUTH = (
+    "None of these documents says what it is known to carry, so this run cannot"
+    " tell whether anything was found or missed. Put an expected.json beside the"
+    " PDFs, mapping each file name to the text planted in it, and the run will"
+    " report how many were found."
 )
 
 NOT_MEASURED = (
@@ -100,15 +108,32 @@ def _real(evaluation: Evaluation) -> list[str]:
             lines.append(f"\nLooked in: {where}")
         return lines
 
-    lines = [f"{'file':<34}{'findings':>9}{'confirmed':>10}{'edits':>7}{'changed':>9}"]
+    lines = [
+        f"{'file':<30}{'findings':>9}{'confirmed':>10}{'edits':>7}"
+        f"{'changed':>9}{'known':>8}"
+    ]
     for result in evaluation.real:
+        known = (
+            "-" if result.expected is None else ("found" if result.caught else "MISSED")
+        )
         lines.append(
-            f"{result.path.name[:33]:<34}{result.findings:>9}{result.confirmed:>10}"
-            f"{result.edits:>7}{'yes' if result.text_changed else 'no':>9}"
+            f"{result.path.name[:29]:<30}{result.findings:>9}{result.confirmed:>10}"
+            f"{result.edits:>7}{'yes' if result.text_changed else 'no':>9}{known:>8}"
         )
     unreadable = [r.path.name for r in evaluation.real if not r.opens]
     if unreadable:
         lines.append(f"WARNING: output unreadable for {', '.join(unreadable)}")
+
+    checked = [r for r in evaluation.real if r.expected is not None]
+    lines.append("")
+    if checked:
+        lines.append(
+            f"{sum(r.caught for r in checked)} of {len(checked)} documents whose"
+            " planted text is known had it reported. This is the only figure in"
+            " this report measured on documents nobody here wrote."
+        )
+    else:
+        lines.append(_wrap(NO_GROUND_TRUTH))
     lines += ["", _wrap(REAL_CAVEAT)]
     return lines
 

@@ -9,6 +9,7 @@ Deliberate limits, each to be closed by the stage that needs it:
 """
 
 from dataclasses import dataclass, replace
+from decimal import Decimal
 
 import pikepdf
 from pikepdf import Dictionary
@@ -22,12 +23,14 @@ from ipi_sanitizer.walk.events import (
     TextRun,
 )
 from ipi_sanitizer.walk.geometry import IDENTITY, Matrix, Rect
-from ipi_sanitizer.walk.textdecode import CodeMap, decode, to_unicode
+from ipi_sanitizer.walk.textdecode import Encoding, decode, to_unicode
 
 BLACK: Colour = (0.0, 0.0, 0.0)
 NOTHING = Rect(0.0, 0.0, -1.0, -1.0)  # an empty clip: contains() is always False
 MAX_FORM_DEPTH = 8  # a form XObject may reference another; this stops a cycle
+NUMBER_TYPES = (int, float, Decimal)
 
+DEVICE_COLOUR_OPERATORS = frozenset({"rg", "g", "k"})
 FILL_OPERATORS = frozenset({"f", "F", "f*", "B", "B*", "b", "b*"})
 PAINT_OPERATORS = FILL_OPERATORS | {"S", "s", "n"}
 CURVE_OPERATORS = frozenset({"m", "l", "c", "v", "y", "h"})
@@ -44,12 +47,12 @@ class _State:
     """
 
     ctm: Matrix = IDENTITY
-    fill: Colour = BLACK
+    fill: Colour | None = BLACK  # None once a colour space this cannot read is chosen
     fill_alpha: float = 1.0
     clip: Rect | None = None  # None means nothing has been clipped away
     clip_exact: bool = True
     font: str | None = None
-    codes: CodeMap | None = None  # the active font's declared meaning per code
+    codes: Encoding | None = None  # the active font's code width and meaning
     size: float = 0.0
     render_mode: int = 0
     rise: float = 0.0
@@ -128,7 +131,7 @@ class _Walker:
         elif operator == "gs":
             self._graphics_state(resources, str(operands[0]))
         elif operator in {"rg", "g", "k", "sc", "scn"}:
-            self.state.fill = colour_from(_floats(operands))
+            self._fill_colour(operator, operands)
         elif operator == "re":
             self.path.append(self._device_rect(*_floats(operands)))
         elif operator in CURVE_OPERATORS:
@@ -176,6 +179,22 @@ class _Walker:
         elif operator == "EMC" and self.marked:
             self.marked.pop()
 
+    def _fill_colour(self, operator: str, operands: list[pikepdf.Object]) -> None:
+        """Only `rg`, `g` and `k` say outright what colour they mean.
+
+        `sc` and `scn` mean whatever the colour space chosen by `cs` says, which
+        is not tracked here, and `scn` may name a pattern, which is a drawing of
+        its own. Reading three operands as red, green and blue would be a guess,
+        and a guess must not end up underneath a confirmed finding, so the colour
+        becomes unknown instead and no rule may compare against it.
+        """
+        values = _numbers(operands)
+        self.state.fill = (
+            colour_from(values)
+            if operator in DEVICE_COLOUR_OPERATORS and values is not None
+            else None
+        )
+
     def _begin_marked(
         self, operator: str, operands: list[pikepdf.Object], resources: Dictionary
     ) -> None:
@@ -219,15 +238,20 @@ class _Walker:
         if str(form.get("/Subtype", "")) != "/Form":
             return
 
-        self.saved.append(replace(self.state))
+        # A form's stream can carry more Q than q, and popping past the boundary
+        # would restore the outer page from the wrong entry. The stack is cut
+        # back to where it was instead of trusting the form to balance it.
+        held, depth_before = replace(self.state), len(self.saved)
+        marks = len(self.marked)
         if "/Matrix" in form:
             self.state.ctm = Matrix(*_floats(list(form.Matrix))).then(self.state.ctm)
         self.marked.append((_reference(form.get("/OC")), None))
 
         self._stream(form, _resources(form) or resources, depth + 1)
 
-        self.marked.pop()
-        self.state = self.saved.pop()
+        del self.saved[depth_before:]
+        del self.marked[marks:]
+        self.state = held
 
     def _next_line(self, x: float, y: float) -> None:
         self.line_matrix = Matrix(e=x, f=y).then(self.line_matrix)
@@ -277,7 +301,11 @@ class _Walker:
         self.state.clip_exact = self.state.clip_exact and self.path_exact
 
     def _show(self, text: bytes) -> None:
-        if not text:
+        """A run that decodes to nothing is not reported. A composite font shown
+        an odd number of bytes has a trailing partial code, which addresses no
+        glyph and hands a model no text."""
+        characters = decode(text, self.state.codes)
+        if not text or not characters:
             return
         rendered = self.text_matrix.then(self.state.ctm)
         self._record(
@@ -285,7 +313,8 @@ class _Walker:
                 order=0,
                 site=self.site,
                 text=text,
-                characters=decode(text, self.state.codes),
+                characters=characters,
+                code_width=self.state.codes.width if self.state.codes else 1,
                 origin=rendered.apply(0.0, self.state.rise),
                 height=self.state.size * rendered.vertical_scale,
                 render_mode=self.state.render_mode,
@@ -308,6 +337,20 @@ class _Walker:
 
 def _floats(operands: list[pikepdf.Object]) -> list[float]:
     return [float(operand) for operand in operands]
+
+
+def _numbers(operands: list[pikepdf.Object]) -> list[float] | None:
+    """None when any operand is not a number, which the colour operators allow."""
+    if all(_numeric(operand) for operand in operands):
+        return _floats(operands)
+    return None
+
+
+def _numeric(operand: pikepdf.Object) -> bool:
+    """A number arrives as a plain int or a Decimal. Anything else, a name or a
+    string, comes back as a pikepdf object, and asking one of those about an
+    attribute raises rather than answering."""
+    return isinstance(operand, NUMBER_TYPES) and not isinstance(operand, bool)
 
 
 def _resources(container: pikepdf.Object) -> Dictionary:

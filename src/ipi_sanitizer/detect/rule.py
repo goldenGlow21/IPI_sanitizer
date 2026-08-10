@@ -16,8 +16,10 @@ from ipi_sanitizer.walk import TextRun
 Rule = Callable[[TextRun, PageContext], Finding | None]
 
 # Class B has no text run to hang a rule on, so its rules read the document
-# structure directly and report however many entries they find.
-DocumentRule = Callable[[pikepdf.Pdf], list[Finding]]
+# structure directly and report however many entries they find. They are handed
+# the pages as already walked, because deciding whether a string is concealed
+# often means asking whether the same words are on a page.
+DocumentRule = Callable[[pikepdf.Pdf, list[PageContext]], list[Finding]]
 
 
 def concealed(

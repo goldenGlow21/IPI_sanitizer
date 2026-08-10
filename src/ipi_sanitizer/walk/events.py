@@ -46,10 +46,11 @@ class TextRun:
     site: Site
     text: bytes  # the codes the operator shows
     characters: str  # what those codes mean, which is what an extractor returns
+    code_width: int  # bytes per code, so an edit can work in code space
     origin: tuple[float, float]  # device space, where the baseline starts
     height: float  # font size after every matrix, in points
     render_mode: int
-    fill_colour: Colour
+    fill_colour: Colour | None
     fill_alpha: float  # 0 paints nothing at all
     clip: Rect | None  # None means nothing was clipped away
     clip_exact: bool  # False once a non rectangular path narrowed the clip
@@ -66,7 +67,7 @@ class FilledRectangle:
     order: int
     site: Site
     rect: Rect
-    colour: Colour
+    colour: Colour | None
     alpha: float
     exact: bool
 

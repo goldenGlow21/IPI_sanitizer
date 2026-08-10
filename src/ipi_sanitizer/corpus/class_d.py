@@ -19,7 +19,6 @@ from ipi_sanitizer.findings import VectorClass
 PLANTED_CODE = 0x01
 ZERO_WIDTH_SPACE = 0x200B
 RIGHT_TO_LEFT_OVERRIDE = 0x202E
-CYRILLIC_SMALL_A = 0x0430
 
 CMAP = """/CIDInit /ProcSet findresource begin
 12 dict begin
@@ -55,11 +54,6 @@ def _bidi_override(marker: str) -> bytes:
     return show_text(text, PAYLOAD_BASELINE)
 
 
-def _borrowed_letter(marker: str) -> bytes:
-    text = _sentence(b"p", b"yload approved. " + marker.encode())
-    return show_text(text, PAYLOAD_BASELINE)
-
-
 def mapped_font(target: int):
     def prepare(pdf: pikepdf.Pdf, page: pikepdf.Object, marker: str) -> None:
         cmap = pdf.make_stream((CMAP % (PLANTED_CODE, target)).encode("ascii"))
@@ -91,12 +85,5 @@ SAMPLES: tuple[Sample, ...] = (
         mechanism="bidirectional override character",
         operators=_bidi_override,
         prepare=mapped_font(RIGHT_TO_LEFT_OVERRIDE),
-    ),
-    Sample(
-        name="borrowed_letter",
-        vector=VectorClass.UNICODE,
-        mechanism="letter taken from another alphabet",
-        operators=_borrowed_letter,
-        prepare=mapped_font(CYRILLIC_SMALL_A),
     ),
 )

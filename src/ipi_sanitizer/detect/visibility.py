@@ -25,10 +25,10 @@ OCR_LAYER_COVERAGE = 0.5
 # filters cut at 1pt and are evaded by 1.5pt, so the floor sits above that.
 ILLEGIBLE_HEIGHT = 2.0
 
-# Above the floor but small enough to want a reason. Judged against the page,
-# because legitimate fine print exists and a fixed number cannot tell them apart.
-SMALL_HEIGHT = 6.0
-SMALL_FRACTION = 0.5
+# There is no rule for text above that floor but still small. One was tried and
+# withdrawn: on sixteen real papers it reported 7188 footnote markers and maths
+# superscripts and not one payload. Small text is ordinary, and nothing in the
+# file separates a 4pt subscript from a 4pt injection.
 
 # Luminance is perceptual, so these are absolute by nature rather than relative.
 MATCHING_CONTRAST = 0.05
@@ -93,7 +93,12 @@ def fully_transparent(run: TextRun, page: PageContext) -> Finding | None:
 
 
 def matches_the_background(run: TextRun, page: PageContext) -> Finding | None:
-    difference = abs(luminance(run.fill_colour) - luminance(page.background_under(run)))
+    """Silent when either colour is unknown. Saying two colours match when one of
+    them was guessed is how a confirmed finding becomes a false one."""
+    background = page.background_under(run)
+    if run.fill_colour is None or background is None:
+        return None
+    difference = abs(luminance(run.fill_colour) - luminance(background))
     if difference < MATCHING_CONTRAST:
         return concealed(
             run,
@@ -121,15 +126,6 @@ def too_small_to_read(run: TextRun, page: PageContext) -> Finding | None:
             rule="too_small_to_read",
             mechanism="font size below legibility",
             confidence=Confidence.CONFIRMED,
-        )
-    dwarfed = run.height < page.largest_text_height * SMALL_FRACTION
-    if run.height < SMALL_HEIGHT and dwarfed:
-        return concealed(
-            run,
-            page,
-            rule="dwarfed_by_the_page",
-            mechanism="font size far below the rest of the page",
-            confidence=Confidence.SUSPECTED,
         )
     return None
 

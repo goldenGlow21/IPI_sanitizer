@@ -59,19 +59,6 @@ EXEMPTIONS: tuple[Exemption, ...] = (
             " does lie is kept along with the ones that do not."
         ),
     ),
-    Exemption(
-        rule="borrowed_letters",
-        protects=(
-            "Letters taken from another alphabet are visible and legible, and"
-            " nothing here can tell which script the author meant, so replacing"
-            " them would corrupt ordinary multilingual text."
-        ),
-        accepts=(
-            "A word spelled with substituted letters is left as it stands. It"
-            " defeats a keyword filter, which this project does not use, so"
-            " nothing here is bypassed by it."
-        ),
-    ),
 )
 
 _BY_RULE = {exemption.rule: exemption for exemption in EXEMPTIONS}

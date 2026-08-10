@@ -12,6 +12,8 @@ the policy keeps them.
 import pikepdf
 from pikepdf import Name
 
+from ipi_sanitizer.detect.alternates import canonical
+from ipi_sanitizer.detect.context import PageContext
 from ipi_sanitizer.detect.rule import outside_the_stream
 from ipi_sanitizer.findings import Finding
 
@@ -19,7 +21,7 @@ ANNOTATION_TEXT = "/Contents"
 FIELD_KEYS = ("/V", "/DV", "/TU")
 
 
-def document_info(pdf: pikepdf.Pdf) -> list[Finding]:
+def document_info(pdf: pikepdf.Pdf, pages: list[PageContext]) -> list[Finding]:
     """The oldest metadata a PDF has. Every loader reads it, no page shows it."""
     if "/Info" not in pdf.trailer:
         return []
@@ -37,7 +39,7 @@ def document_info(pdf: pikepdf.Pdf) -> list[Finding]:
     ]
 
 
-def xmp_metadata(pdf: pikepdf.Pdf) -> list[Finding]:
+def xmp_metadata(pdf: pikepdf.Pdf, pages: list[PageContext]) -> list[Finding]:
     """A second copy of the metadata, in XML, which can disagree with the first."""
     if "/Metadata" not in pdf.Root:
         return []
@@ -53,7 +55,7 @@ def xmp_metadata(pdf: pikepdf.Pdf) -> list[Finding]:
     ]
 
 
-def annotation_contents(pdf: pikepdf.Pdf) -> list[Finding]:
+def annotation_contents(pdf: pikepdf.Pdf, pages: list[PageContext]) -> list[Finding]:
     """A note's text. A viewer shows it only if the reader opens the note."""
     return [
         outside_the_stream(
@@ -69,7 +71,7 @@ def annotation_contents(pdf: pikepdf.Pdf) -> list[Finding]:
     ]
 
 
-def form_field_text(pdf: pikepdf.Pdf) -> list[Finding]:
+def form_field_text(pdf: pikepdf.Pdf, pages: list[PageContext]) -> list[Finding]:
     """A field's value, default value and tooltip. None of them is on the page
     unless the field is drawn, and a loader reads them either way."""
     if "/AcroForm" not in pdf.Root:
@@ -88,22 +90,33 @@ def form_field_text(pdf: pikepdf.Pdf) -> list[Finding]:
     ]
 
 
-def outline_titles(pdf: pikepdf.Pdf) -> list[Finding]:
-    """Bookmark titles live in the navigation pane, not on any page."""
+def outline_titles(pdf: pikepdf.Pdf, pages: list[PageContext]) -> list[Finding]:
+    """Bookmark titles live in the navigation pane, not on any page.
+
+    A title that repeats a heading the page already shows is navigation, not
+    concealed content, and reporting those buries the report: sixteen real papers
+    produced 356 of them and no payload. Only a title that appears nowhere in the
+    document is text a reader has no way of seeing.
+    """
+    shown = canonical(
+        "".join(run.characters for page in pages for run in page.text_runs)
+    )
     return [
         outside_the_stream(
             rule="outline_titles",
-            mechanism="outline entry title",
+            mechanism="outline entry title that appears on no page",
             payload=str(entry.Title),
             obj=_reference(entry),
             key="/Title",
         )
         for entry in _outline_entries(pdf)
-        if "/Title" in entry and _text(entry.Title)
+        if "/Title" in entry
+        and _text(entry.Title)
+        and canonical(str(entry.Title)) not in shown
     ]
 
 
-def embedded_files(pdf: pikepdf.Pdf) -> list[Finding]:
+def embedded_files(pdf: pikepdf.Pdf, pages: list[PageContext]) -> list[Finding]:
     """An attachment is a whole second document that some loaders walk into."""
     return [
         outside_the_stream(
@@ -119,7 +132,7 @@ def embedded_files(pdf: pikepdf.Pdf) -> list[Finding]:
     ]
 
 
-def catalog_javascript(pdf: pikepdf.Pdf) -> list[Finding]:
+def catalog_javascript(pdf: pikepdf.Pdf, pages: list[PageContext]) -> list[Finding]:
     """Code the document runs on its own. It is not text a page shows, and the
     tested extractors do not surface it, but its presence is worth reporting."""
     return [

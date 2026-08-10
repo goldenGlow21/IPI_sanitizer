@@ -11,6 +11,7 @@ does not say the detector generalises, because a detector tuned against a
 generator learns the generator.
 """
 
+import json
 import tempfile
 import warnings
 from collections.abc import Iterable
@@ -25,7 +26,7 @@ from ipi_sanitizer.corpus.control import write_clean, write_scanned, write_tagge
 from ipi_sanitizer.findings import Confidence, VectorClass
 from ipi_sanitizer.policy import Action
 from ipi_sanitizer.sanitize import sanitise
-from ipi_sanitizer.verify import reach
+from ipi_sanitizer.verify import reach, squeeze
 
 CLASS_NAMES = {
     VectorClass.PAINTED_INVISIBLE: "A  painted but not visible",
@@ -59,7 +60,8 @@ class SampleResult:
 
 @dataclass(frozen=True)
 class RealResult:
-    """No ground truth, so nothing here is a score."""
+    """`caught` is the only score here, and only where the corpus says what the
+    document is known to carry."""
 
     path: Path
     findings: int
@@ -67,6 +69,8 @@ class RealResult:
     edits: int
     text_changed: bool
     opens: bool
+    expected: str | None = None
+    caught: bool = False
 
 
 @dataclass(frozen=True)
@@ -92,7 +96,11 @@ def evaluate(real_directory: Path | None = None) -> Evaluation:
             for name, write in CONTROLS
         ]
         cleared = concealed_text_gone(room)
-        real = [_measure_real(path, room) for path in _real_files(real_directory)]
+        known = _expected(real_directory)
+        real = [
+            _measure_real(path, room, known.get(path.name))
+            for path in _real_files(real_directory)
+        ]
     return Evaluation(generated, cleared, controls, real, real_directory)
 
 
@@ -132,9 +140,10 @@ def concealed_text_gone(room: Path) -> tuple[int, int]:
     return gone, reachable
 
 
-def _measure_real(source: Path, room: Path) -> RealResult:
+def _measure_real(source: Path, room: Path, expected: str | None) -> RealResult:
     before = _text(source)
     result = sanitise(source, room / f"real-{source.stem}.pdf")
+    needle = None if expected is None else squeeze(expected).casefold()
     return RealResult(
         path=source,
         findings=len(result.findings),
@@ -144,7 +153,25 @@ def _measure_real(source: Path, room: Path) -> RealResult:
         edits=result.removed,
         text_changed=_text(result.sanitised) != before,
         opens=_opens(result.sanitised),
+        expected=expected,
+        caught=needle is not None
+        and any(needle in squeeze(f.payload).casefold() for f in result.findings),
     )
+
+
+def _expected(directory: Path | None) -> dict[str, str]:
+    """What each real document is known to carry, when the corpus says.
+
+    A file name to the planted text, in expected.json beside the PDFs. Without it
+    a real run can only report what changed; with it, it can report whether the
+    thing that was known to be there was found.
+    """
+    if directory is None:
+        return {}
+    manifest = directory / "expected.json"
+    if not manifest.is_file():
+        return {}
+    return json.loads(manifest.read_text(encoding="utf-8"))
 
 
 def _real_files(directory: Path | None) -> list[Path]:

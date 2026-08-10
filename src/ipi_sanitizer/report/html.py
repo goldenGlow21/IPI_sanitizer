@@ -34,9 +34,13 @@ LIMITS = (
     "JavaScript, and a contradicting accessibility string, are reported because"
     " both are worth knowing about, but neither tested extractor surfaces"
     " either, so neither is shown to be a path into a text pipeline.",
-    "Letters borrowed from another alphabet are reported but left alone. Which"
-    " script the author meant cannot be known here, and substituting one would"
-    " corrupt ordinary multilingual text.",
+    "Letters borrowed from another alphabet, a Cyrillic a among Latin ones, are"
+    " not reported. A rule for them was tried and withdrawn: on sixteen real"
+    " papers it found 164 pieces of ordinary mathematics and no payload. The"
+    " substitution defeats keyword filters, which nothing here uses.",
+    "Small text above the illegibility floor is not reported either. The same"
+    " sixteen papers produced 7188 footnote markers and superscripts that way,"
+    " and nothing in a file separates a 4pt subscript from a 4pt injection.",
     "Superseded revisions and unreferenced objects are not reported. Sanitising"
     " rebuilds the file from its object graph, so they do not survive it, but a"
     " scan will not tell you they were there.",

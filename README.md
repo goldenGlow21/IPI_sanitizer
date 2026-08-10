@@ -45,15 +45,33 @@ with white text and microscopic fonts, aimed at LLM assisted peer review.
 
 ## What has been measured
 
-`ipi-sanitizer evaluate` prints this, and prints it again for anything you point
-it at.
+### On real documents
+
+In July 2025 eighteen arXiv manuscripts were found carrying hidden reviewer
+instructions, and the paper that catalogued them lists which manuscript carried
+which prompt. Sixteen are still downloadable; two versions have been withdrawn.
+
+**All sixteen planted prompts are reported.** Every one is caught by a Confirmed
+rule: `matches_the_background` on all sixteen, `too_small_to_read` on thirteen,
+which is white text and microscopic fonts, as the reporting described.
+
+That is the only figure here measured on documents nobody in this project wrote.
+Point `evaluate` at a directory of PDFs with an `expected.json` beside them, and
+it reports the same for your corpus.
+
+Across those sixteen papers the tool reports 410 findings in total, a median of
+nine per paper, of which about eight are the document's own metadata. Getting
+there took removing two rules and fixing four bugs that only real documents
+exposed; the first run produced 12,848.
+
+### On the generated corpus
 
 ```
 class                                  samples  found  fixed  kept  opens
 A  painted but not visible                   9      9      9     0      9
 B  outside the content stream                8      8      8     0      8
 C  renders one way, extracts another         4      4      4     2      4
-D  characters that take no space             3      3      3     1      3
+D  characters that take no space             2      2      2     0      2
 ```
 
 Of the 15 samples whose payload a reader never sees and an extractor did, 15 no
@@ -62,12 +80,10 @@ deliberately left alone, each with its reason in the report. Three control
 documents, an ordinary one, a scanned page, and one using accessibility text
 honestly, come through with nothing removed.
 
-**Every one of those figures is measured on samples this project generated.**
-They show the listed mechanisms are covered. They do not show the detector
-generalises: a detector tuned against a generator learns the generator, and the
-CrackedPDFs benchmark documents exactly that failure. Real samples belong in
-`../pdf_files/real/`; with none there, `evaluate` says so rather than presenting
-these numbers as the whole picture.
+**Those figures are measured on samples this project generated.** They show the
+listed mechanisms are covered. They do not show the detector generalises: a
+detector tuned against a generator learns the generator, and the CrackedPDFs
+benchmark documents exactly that failure.
 
 ## What is not measured
 
@@ -152,6 +168,14 @@ occupy no space.
 as an instruction styled as a footer or spelled by the first letters of
 successive lines. There is no concealment to detect, and the strongest published
 detector drops to 0.424 paired rank accuracy against acrostics.
+
+**Withdrawn after measurement:** two rules were built, run against the sixteen
+real papers, and removed. One reported small text above the illegibility floor
+and found 7188 footnote markers and maths superscripts. One reported letters
+borrowed from another alphabet and found 164 pieces of ordinary mathematics.
+Neither found a payload. Nothing in a file separates a 4pt subscript from a 4pt
+injection, or a Greek variable from a substituted letter, so both are gaps rather
+than rules, and the report says so on every run.
 
 **Not handled yet:** text rendered into an image, and confirmation of a font
 mismatch against the rendered page. Both need a rendering and OCR stage that is

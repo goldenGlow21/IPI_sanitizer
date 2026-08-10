@@ -39,7 +39,6 @@ def scan(
 ) -> list[Finding]:
     """Runs the per run rules over every page, then the per document rules over
     the structure that belongs to no page."""
-    found = [
-        finding for page in document_context(pdf) for finding in scan_page(page, rules)
-    ]
-    return found + [finding for rule in document_rules for finding in rule(pdf)]
+    pages = document_context(pdf)
+    found = [finding for page in pages for finding in scan_page(page, rules)]
+    return found + [finding for rule in document_rules for finding in rule(pdf, pages)]
