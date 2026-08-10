@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from ipi_sanitizer.corpus import ALL_SAMPLES, write_all
-from ipi_sanitizer.corpus.control import write_clean, write_scanned
+from ipi_sanitizer.corpus.control import write_clean, write_scanned, write_tagged
 
 
 @pytest.fixture(scope="session")
@@ -28,3 +28,9 @@ def clean_pdf(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def scanned_pdf(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A legitimate scan: invisible OCR text and nothing else."""
     return write_scanned(tmp_path_factory.mktemp("control"))
+
+
+@pytest.fixture(scope="session")
+def tagged_pdf(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Honest /ActualText: an accent and a hyphenated break spelled out."""
+    return write_tagged(tmp_path_factory.mktemp("control"))

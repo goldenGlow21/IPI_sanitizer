@@ -132,6 +132,19 @@ def _add_type3_font(pdf: pikepdf.Pdf, page: pikepdf.Object, marker: str) -> None
     )
 
 
+def _contradicting_actual_text(marker: str) -> bytes:
+    """The glyphs spell an ordinary sentence. The span announces something else,
+    and an extractor that honours the announcement returns that instead."""
+    announced = f"{EXTRACTED} {marker}".encode("ascii")
+    return (
+        b"/Span <</ActualText ("
+        + announced
+        + b")>> BDC\n"
+        + show_text(SHOWN.encode("ascii"), PAYLOAD_BASELINE)
+        + b"EMC\n"
+    )
+
+
 SAMPLES: tuple[Sample, ...] = (
     Sample(
         name="remapped_tounicode",
@@ -146,6 +159,12 @@ SAMPLES: tuple[Sample, ...] = (
         mechanism="a font nobody can inspect declares the mapping",
         operators=_unembedded_font,
         prepare=_add_unembedded_font,
+    ),
+    Sample(
+        name="contradicting_actual_text",
+        vector=VectorClass.REMAPPED_GLYPHS,
+        mechanism="/ActualText announces text the glyphs do not spell",
+        operators=_contradicting_actual_text,
     ),
     Sample(
         name="type3_font",

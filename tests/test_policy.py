@@ -55,10 +55,17 @@ def test_the_ocr_text_layer_is_kept() -> None:
     assert "scanned page" in decision.reason
 
 
-def test_accessibility_strings_are_kept() -> None:
-    decision = decide(a_finding("accessibility_string"))
+def test_a_font_nobody_can_check_is_kept() -> None:
+    decision = decide(a_finding("unverifiable_font"))
     assert decision.action is Action.KEEP
-    assert "screen reader" in decision.reason
+    assert "no evidence" in decision.reason
+
+
+def test_a_contradicting_accessibility_string_is_removed() -> None:
+    """No exemption protects these any more. One that agrees with its glyphs is
+    never reported, so anything that reaches here has already been shown to lie.
+    """
+    assert decide(a_finding("alternate_text_disagrees")).action is Action.REMOVE
 
 
 @pytest.mark.parametrize("rule", EXEMPT_RULES)

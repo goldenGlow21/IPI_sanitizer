@@ -17,23 +17,33 @@ SHOW_OPERATORS = frozenset({"Tj", "TJ", "'", '"'})
 
 
 def remove_marked(pdf: pikepdf.Pdf, decisions: tuple[Decision, ...]) -> int:
-    """Applies every edit the policy asked for. Returns how many were made."""
+    """Applies every edit the policy asked for. Returns how many were made.
+
+    Where a finding sits decides how it goes: an instruction alone means a text
+    operator, a key alone means a dictionary entry, and both together mean a key
+    inside a dictionary written out in the middle of a content stream.
+    """
     return remove_marked_runs(pdf, decisions) + remove_marked_entries(pdf, decisions)
 
 
 def remove_marked_runs(pdf: pikepdf.Pdf, decisions: tuple[Decision, ...]) -> int:
-    """Drops the runs marked for removal and repairs the ones marked for
-    rewriting. Both edit one operator and leave the rest of the stream alone."""
+    """Every edit inside a content stream, in one pass per stream.
+
+    Dropping a text operator changes how many instructions there are, so a second
+    pass would be counting different positions from the ones the detector saw.
+    """
+    drops = _by_container(decisions, Action.REMOVE)
+    repairs = _by_container(decisions, Action.REWRITE)
+    strips = _inline_keys(decisions)
+
     edited = 0
-    containers = set(_by_container(decisions, Action.REMOVE)) | set(
-        _by_container(decisions, Action.REWRITE)
-    )
-    for reference in containers:
+    for reference in set(drops) | set(repairs) | set(strips):
         edited += _edit(
             pdf,
             pdf.get_object(*_objgen(reference)),
-            drops=_by_container(decisions, Action.REMOVE).get(reference, {}),
-            repairs=_by_container(decisions, Action.REWRITE).get(reference, {}),
+            drops=drops.get(reference, {}),
+            repairs=repairs.get(reference, {}),
+            strips=strips.get(reference, {}),
         )
     return edited
 
@@ -42,10 +52,21 @@ def remove_marked_entries(pdf: pikepdf.Pdf, decisions: tuple[Decision, ...]) -> 
     """Unsets the dictionary entries the policy marked. An entry two rules both
     name is only counted once, because the file only loses it once."""
     removed = 0
-    for reference, keys in _targets(decisions, "key").items():
+    for reference, keys in _entry_keys(decisions).items():
         container = pdf.get_object(*_objgen(reference))
         removed += sum(_unset(container, key) for key in sorted(keys))
     return removed
+
+
+def stripped(
+    instruction: ContentStreamInstruction, key: str
+) -> ContentStreamInstruction:
+    """The same marked content operator without one entry of its dictionary."""
+    tag, properties = instruction.operands
+    trimmed = pikepdf.Dictionary(
+        {name: value for name, value in properties.items() if name != key}
+    )
+    return _operation([tag, trimmed], str(instruction.operator))
 
 
 def _unset(container: pikepdf.Object, key: str) -> bool:
@@ -85,14 +106,29 @@ def replacement(
     return []
 
 
-def _targets(decisions: tuple[Decision, ...], field: str) -> dict[str, set]:
-    targets: dict[str, set] = defaultdict(set)
-    for decision in decisions:
-        location = decision.finding.location
-        where = getattr(location, field)
-        if decision.action is Action.REMOVE and where is not None:
-            targets[location.obj].add(where)
+def _entry_keys(decisions: tuple[Decision, ...]) -> dict[str, set[str]]:
+    """Keys on an object that has its own number, so it can be reached directly."""
+    targets: dict[str, set[str]] = defaultdict(set)
+    for decision in _marked(decisions, Action.REMOVE):
+        where = decision.finding.location
+        if where.key is not None and where.instruction is None:
+            targets[where.obj].add(where.key)
     return targets
+
+
+def _inline_keys(decisions: tuple[Decision, ...]) -> dict[str, dict[int, str]]:
+    """Keys in a dictionary that only exists as an operand, which has no number
+    of its own and so is reached through the instruction that carries it."""
+    targets: dict[str, dict[int, str]] = defaultdict(dict)
+    for decision in _marked(decisions, Action.REMOVE):
+        where = decision.finding.location
+        if where.key is not None and where.instruction is not None:
+            targets[where.obj][where.instruction] = where.key
+    return targets
+
+
+def _marked(decisions: tuple[Decision, ...], action: Action) -> list[Decision]:
+    return [decision for decision in decisions if decision.action is action]
 
 
 def _by_container(
@@ -100,9 +136,9 @@ def _by_container(
 ) -> dict[str, dict[int, bytes | None]]:
     """Instruction index to replacement, grouped by the stream that holds it."""
     grouped: dict[str, dict[int, bytes | None]] = defaultdict(dict)
-    for decision in decisions:
+    for decision in _marked(decisions, action):
         location = decision.finding.location
-        if decision.action is action and location.instruction is not None:
+        if location.instruction is not None and location.key is None:
             grouped[location.obj][location.instruction] = decision.finding.replacement
     return grouped
 
@@ -131,11 +167,15 @@ def _edit(
     container: pikepdf.Object,
     drops: dict[int, bytes | None],
     repairs: dict[int, bytes | None],
+    strips: dict[int, str],
 ) -> int:
     kept: list[ContentStreamInstruction] = []
     edited = 0
     for index, instruction in enumerate(pikepdf.parse_content_stream(container)):
-        if str(instruction.operator) not in SHOW_OPERATORS:
+        if index in strips and len(instruction.operands) == 2:
+            kept.append(stripped(instruction, strips[index]))
+            edited += 1
+        elif str(instruction.operator) not in SHOW_OPERATORS:
             kept.append(instruction)
         elif index in drops:
             kept.extend(replacement(instruction))

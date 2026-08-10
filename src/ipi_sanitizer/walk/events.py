@@ -21,6 +21,23 @@ class Site:
 
 
 @dataclass(frozen=True)
+class Declaration:
+    """Text a marked content span says stands in place of the glyphs inside it.
+
+    /ActualText and /Alt exist so a screen reader can announce something better
+    than the glyphs, and an extractor that is trying to be correct returns them
+    instead of the glyphs. That makes them the one place where a page can read
+    one way and extract another with nothing hidden at all.
+    """
+
+    span: int  # runs sharing this number are covered by the same declaration
+    key: str  # /ActualText or /Alt
+    text: str
+    site: Site  # the BDC that declared it
+    obj: str | None  # the properties dictionary, when it has its own object
+
+
+@dataclass(frozen=True)
 class TextRun:
     """One text showing operator with the state that decides whether a reader
     could have seen it."""
@@ -37,6 +54,7 @@ class TextRun:
     clip: Rect | None  # None means nothing was clipped away
     clip_exact: bool  # False once a non rectangular path narrowed the clip
     optional_content: tuple[str, ...]  # references of the groups in force
+    declaration: Declaration | None  # what a span says this text really says
     font: str | None
 
 

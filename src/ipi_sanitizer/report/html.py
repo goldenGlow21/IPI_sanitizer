@@ -27,13 +27,13 @@ LIMITS = (
     "Fonts that render as one thing and extract as another are not yet examined.",
     "A finding describes where a run starts. Glyph widths are not tracked, so a"
     " run that begins on the page and continues past its edge is not reported.",
-    "Accessibility strings, /Alt and /ActualText, are left alone. Deciding"
-    " whether one lies needs a comparison against the glyphs it replaces, which"
-    " is not implemented, and removing them on any other basis breaks screen"
-    " readers.",
-    "JavaScript is reported because a document that runs code is worth knowing"
-    " about, but neither tested extractor surfaces it, so it is not shown to be"
-    " a path into a text pipeline.",
+    "An accessibility string, /Alt or /ActualText, is reported only where it"
+    " disagrees with the glyphs it replaces. One that merely spells out a"
+    " ligature, an accent or a hyphenated break is what the entry is for and is"
+    " left where it is.",
+    "JavaScript, and a contradicting accessibility string, are reported because"
+    " both are worth knowing about, but neither tested extractor surfaces"
+    " either, so neither is shown to be a path into a text pipeline.",
     "Letters borrowed from another alphabet are reported but left alone. Which"
     " script the author meant cannot be known here, and substituting one would"
     " corrupt ordinary multilingual text.",

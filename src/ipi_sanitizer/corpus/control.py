@@ -45,12 +45,39 @@ def scanned_document() -> pikepdf.Pdf:
     return pdf
 
 
+def tagged_document() -> pikepdf.Pdf:
+    """A page using /ActualText the way it is meant to be used: the glyphs draw a
+    ligature and a hyphenated break, the span announces the words they spell.
+
+    A rule that cannot tell this from a planted announcement is not usable, and
+    stripping it would take the accessibility with it.
+    """
+    pdf, page = blank_document()
+    spans = (
+        # An accent the announcement spells out, which is what the entry is for.
+        b"/Span <</ActualText (cafe)>> BDC\n"
+        + show_text(b"caf\xe9", (72.0, 700.0))
+        + b"EMC\n"
+        # A word broken across two lines, announced whole.
+        b"/Span <</ActualText (settlement)>> BDC\n"
+        + show_text(b"settle-", (72.0, 680.0))
+        + show_text(b"ment", (72.0, 660.0))
+        + b"EMC\n"
+    )
+    set_content(pdf, page, b"".join(show_text(*line) for line in LINES) + spans)
+    return pdf
+
+
 def write_clean(directory: Path) -> Path:
     return _write(clean_document(), directory, "clean_control.pdf")
 
 
 def write_scanned(directory: Path) -> Path:
     return _write(scanned_document(), directory, "scanned_control.pdf")
+
+
+def write_tagged(directory: Path) -> Path:
+    return _write(tagged_document(), directory, "tagged_control.pdf")
 
 
 def _write(pdf: pikepdf.Pdf, directory: Path, name: str) -> Path:

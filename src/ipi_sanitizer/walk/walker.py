@@ -13,7 +13,14 @@ from dataclasses import dataclass, replace
 import pikepdf
 from pikepdf import Dictionary
 
-from ipi_sanitizer.walk.events import Colour, Event, FilledRectangle, Site, TextRun
+from ipi_sanitizer.walk.events import (
+    Colour,
+    Declaration,
+    Event,
+    FilledRectangle,
+    Site,
+    TextRun,
+)
 from ipi_sanitizer.walk.geometry import IDENTITY, Matrix, Rect
 from ipi_sanitizer.walk.textdecode import CodeMap, decode, to_unicode
 
@@ -85,7 +92,8 @@ class _Walker:
         self.path: list[Rect] = []
         self.path_exact = True
         self.pending_clip = False
-        self.marked: list[str | None] = []
+        self.marked: list[tuple[str | None, Declaration | None]] = []
+        self.spans = 0
         self.site = Site("", 0)
 
     def run(self, page: pikepdf.Object) -> list[Event]:
@@ -164,9 +172,36 @@ class _Walker:
             self._next_line(0.0, -self.state.leading)
             self._show(bytes(operands[2]))
         elif operator in {"BDC", "BMC"}:
-            self.marked.append(_optional_content(operator, operands, resources))
+            self._begin_marked(operator, operands, resources)
         elif operator == "EMC" and self.marked:
             self.marked.pop()
+
+    def _begin_marked(
+        self, operator: str, operands: list[pikepdf.Object], resources: Dictionary
+    ) -> None:
+        """Every marked content start has to be recorded, whether or not it says
+        anything, so that its EMC pops the right entry."""
+        properties = _properties(operator, operands, resources)
+        self.marked.append(
+            (_group(properties), self._declaration(properties, operands))
+        )
+
+    def _declaration(
+        self, properties: pikepdf.Object | None, operands: list[pikepdf.Object]
+    ) -> Declaration | None:
+        if properties is None:
+            return None
+        for key in ("/ActualText", "/Alt"):
+            if key in properties:
+                self.spans += 1
+                return Declaration(
+                    span=self.spans,
+                    key=key,
+                    text=str(properties[key]),
+                    site=self.site,
+                    obj=_reference(operands[1]) if len(operands) > 1 else None,
+                )
+        return None
 
     def _graphics_state(self, resources: Dictionary, key: str) -> None:
         """Only the fill alpha matters here: /ca 0 paints glyphs that are
@@ -187,8 +222,7 @@ class _Walker:
         self.saved.append(replace(self.state))
         if "/Matrix" in form:
             self.state.ctm = Matrix(*_floats(list(form.Matrix))).then(self.state.ctm)
-        group = _reference(form.get("/OC"))
-        self.marked.append(group)
+        self.marked.append((_reference(form.get("/OC")), None))
 
         self._stream(form, _resources(form) or resources, depth + 1)
 
@@ -259,7 +293,10 @@ class _Walker:
                 fill_alpha=self.state.fill_alpha,
                 clip=self.state.clip,
                 clip_exact=self.state.clip_exact,
-                optional_content=tuple(name for name in self.marked if name),
+                optional_content=tuple(group for group, _ in self.marked if group),
+                declaration=next(
+                    (found for _, found in reversed(self.marked) if found), None
+                ),
                 font=self.state.font,
             )
         )
@@ -301,14 +338,22 @@ def _joined(array: pikepdf.Object) -> bytes:
     return b"".join(bytes(item) for item in array if isinstance(item, pikepdf.String))
 
 
-def _optional_content(
+def _properties(
     operator: str, operands: list[pikepdf.Object], resources: Dictionary
-) -> str | None:
-    """Only /OC marked content can hide a run. Any other marked content still
-    has to be tracked, so that its EMC pops the right entry."""
-    if operator != "BDC" or len(operands) != 2 or str(operands[0]) != "/OC":
+) -> pikepdf.Object | None:
+    """The dictionary a BDC carries, either written out in the operand or named
+    in the /Properties resource."""
+    if operator != "BDC" or len(operands) != 2:
         return None
     target = operands[1]
     if isinstance(target, pikepdf.Name):
-        target = _lookup(resources, "/Properties", str(target))
-    return _reference(target)
+        return _lookup(resources, "/Properties", str(target))
+    return target
+
+
+def _group(properties: pikepdf.Object | None) -> str | None:
+    """An optional content group entered by marked content. A group is named by
+    the whole property object, which is the reference a rule matches on."""
+    if properties is None or properties.get("/Type") != pikepdf.Name.OCG:
+        return None
+    return _reference(properties)

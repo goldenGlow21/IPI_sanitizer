@@ -5,8 +5,9 @@ removal is therefore recoverable while a missed injection is not.
 
 Exemptions are enumerated here and nowhere else. Each names the legitimate use it
 protects and the risk it accepts, so neither can be adopted without the other.
-Nothing yet produces an accessibility_string finding; class B detection arrives
-at roadmap stage 12 and will use that name.
+
+Accessibility strings need no exemption. Nothing reports one unless it disagrees
+with the glyphs it replaces, so an honest /Alt never reaches this layer at all.
 """
 
 from dataclasses import dataclass
@@ -44,18 +45,6 @@ EXEMPTIONS: tuple[Exemption, ...] = (
         accepts=(
             "A payload spread across a whole page in the shape of an OCR layer"
             " is not separated from a real one and is kept."
-        ),
-    ),
-    Exemption(
-        rule="accessibility_string",
-        protects=(
-            "/Alt and /ActualText are what a screen reader announces, and"
-            " published defenses have already broken accessibility by stripping"
-            " them wholesale."
-        ),
-        accepts=(
-            "An accessibility string that contradicts the glyphs it replaces is"
-            " kept until the two are compared, which is not yet implemented."
         ),
     ),
     Exemption(
